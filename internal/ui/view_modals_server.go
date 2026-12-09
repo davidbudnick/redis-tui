@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/davidbudnick/redis-tui/internal/decode"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -87,37 +88,19 @@ func (m Model) viewServerInfo() string {
 	return lipgloss.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Center, modalStyle.Render(b.String()))
 }
 
+// viewPubSubChannels lists active pub/sub channels full screen.
 func (m Model) viewPubSubChannels() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Pub/Sub Channels"))
-	b.WriteString("\n\n")
-
-	if len(m.PubSubChannels) == 0 {
-		b.WriteString(dimStyle.Render("No active channels found."))
-	} else {
-		for i, ch := range m.PubSubChannels {
-			cursor := "  "
-			if i == m.SelectedChannelIdx {
-				cursor = "> "
-			}
-			line := fmt.Sprintf("%s%s", cursor, ch.Name)
-			if ch.Subscribers > 0 {
-				line += fmt.Sprintf(" (%d subscribers)", ch.Subscribers)
-			}
-			if i == m.SelectedChannelIdx {
-				b.WriteString(selectedStyle.Render(line))
-			} else {
-				b.WriteString(normalStyle.Render(line))
-			}
-			b.WriteString("\n")
-		}
+	w := m.listWidth()
+	rows := make([]listRow, len(m.PubSubChannels))
+	for i, ch := range m.PubSubChannels {
+		name, subs := cell(ch.Name, w-14), fmt.Sprintf("%12d", ch.Subscribers)
+		rows[i] = listRow{plain: name + "  " + subs, styled: normalStyle.Render(name) + "  " + dimStyle.Render(subs)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("r:refresh  p:publish  esc:back"))
-
-	return m.renderModal(b.String())
+	return m.listScreen(listView{
+		title: "Pub/Sub Channels", info: fmt.Sprintf("%d channels", len(rows)), empty: "No active channels found.",
+		header: fmt.Sprintf("%-*s  %12s", w-14, "Channel", "Subscribers"), rows: rows, sel: m.SelectedChannelIdx,
+		help: "r:refresh  p:publish  esc:back",
+	})
 }
 
 func (m Model) viewPubSub() string {
@@ -141,60 +124,24 @@ func (m Model) viewPubSub() string {
 	return m.renderModal(b.String())
 }
 
+// viewRedisConfig lists config parameters full screen, editing the selected one inline.
 func (m Model) viewRedisConfig() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Redis Config"))
-	b.WriteString("\n\n")
-
-	if len(m.RedisConfigParams) == 0 {
-		b.WriteString(dimStyle.Render("No config parameters found."))
-	} else {
-		visibleRows := m.Height - 12
-		if visibleRows < 5 {
-			visibleRows = 5
-		}
-
-		start := 0
-		if m.SelectedConfigIdx >= visibleRows {
-			start = m.SelectedConfigIdx - visibleRows + 1
-		}
-		end := start + visibleRows
-		if end > len(m.RedisConfigParams) {
-			end = len(m.RedisConfigParams)
-		}
-
-		for i := start; i < end; i++ {
-			param := m.RedisConfigParams[i]
-			cursor := "  "
-			if i == m.SelectedConfigIdx {
-				cursor = "> "
-			}
-
-			if m.EditingConfigParam != "" && i == m.SelectedConfigIdx {
-				line := fmt.Sprintf("%s%s = ", cursor, param.Name)
-				b.WriteString(selectedStyle.Render(line))
-				b.WriteString(m.Inputs.ConfigEditInput.View())
-			} else {
-				line := fmt.Sprintf("%s%s = %s", cursor, param.Name, param.Value)
-				if i == m.SelectedConfigIdx {
-					b.WriteString(selectedStyle.Render(line))
-				} else {
-					b.WriteString(normalStyle.Render(line))
-				}
-			}
-			b.WriteString("\n")
-		}
+	w := m.listWidth()
+	rows := make([]listRow, len(m.RedisConfigParams))
+	for i, p := range m.RedisConfigParams {
+		name, val := cell(p.Name, 32), truncateRunes(escapeControl(p.Value), w-34)
+		rows[i] = listRow{plain: name + "  " + val, styled: hashFieldStyle.Render(name) + "  " + normalStyle.Render(val)}
 	}
-
-	b.WriteString("\n")
-	if m.EditingConfigParam != "" {
-		b.WriteString(helpStyle.Render("enter:save  esc:cancel"))
-	} else {
-		b.WriteString(helpStyle.Render("e:edit  r:refresh  esc:back"))
+	v := listView{
+		title: "Redis Config", info: fmt.Sprintf("%d parameters", len(rows)), empty: "No config parameters found.",
+		header: fmt.Sprintf("%-32s  %s", "Parameter", "Value"), rows: rows, sel: m.SelectedConfigIdx,
+		help: "e:edit  r:refresh  esc:back",
 	}
-
-	return m.renderModalWide(b.String())
+	if m.EditingConfigParam != "" && m.SelectedConfigIdx < len(rows) {
+		rows[m.SelectedConfigIdx].plain = cell(m.RedisConfigParams[m.SelectedConfigIdx].Name, 32) + "  "
+		v.edit, v.help = m.Inputs.ConfigEditInput.View(), "enter:save  esc:cancel"
+	}
+	return m.listScreen(v)
 }
 
 func (m Model) viewSwitchDB() string {
@@ -219,28 +166,244 @@ func (m Model) viewSwitchDB() string {
 	return m.renderModal(b.String())
 }
 
+// slowLogTop is the screen row of the first slow log entry.
+const slowLogTop = 4
+
+// slowLogVisible is how many slow log rows fit on screen.
+func slowLogVisible(height int) int {
+	return max(height-slowLogTop-2, 1)
+}
+
+// viewSlowLog renders the slow log full screen as a scrollable table with one row per entry.
 func (m Model) viewSlowLog() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Slow Log"))
-	b.WriteString("\n\n")
-
-	if len(m.SlowLogEntries) == 0 {
-		b.WriteString(dimStyle.Render("No slow log entries found."))
-	} else {
-		for _, entry := range m.SlowLogEntries {
-			b.WriteString(keyStyle.Render(fmt.Sprintf("#%d ", entry.ID)))
-			b.WriteString(dimStyle.Render(entry.Duration.String()))
-			b.WriteString("\n")
-			b.WriteString(normalStyle.Render("  " + truncate(entry.Command, 60)))
-			b.WriteString("\n")
+	if m.slowLogDetail && m.slowLogCursor < len(m.SlowLogEntries) {
+		return m.viewSlowLogEntry(m.SlowLogEntries[m.slowLogCursor])
+	}
+	w := m.listWidth()
+	rows := make([]listRow, len(m.SlowLogEntries))
+	for i, e := range m.SlowLogEntries {
+		id, dur, at := cell(fmt.Sprintf("#%d", e.ID), 6), fmt.Sprintf("%9s", e.Duration), e.Timestamp.Format("15:04:05")
+		plain, styled := slowLogCommand(slowLogArgs(e), w-29)
+		rows[i] = listRow{
+			plain:  fmt.Sprintf("%s  %s  %s  %s", id, dur, at, plain),
+			styled: keyStyle.Render(id) + "  " + dimStyle.Render(dur) + "  " + dimStyle.Render(at) + "  " + styled,
 		}
 	}
+	return m.listScreen(listView{
+		title: "Slow Log", info: fmt.Sprintf("%d entries", len(rows)), empty: "No slow log entries found.",
+		header: fmt.Sprintf("%-6s  %9s  %-8s  %s", "ID", "Duration", "Time", "Command"),
+		rows:   rows, sel: m.slowLogCursor, help: "j/k:nav  enter/click:view  r:refresh  esc:back",
+	})
+}
 
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("r:refresh  esc:back"))
+// viewSlowLogEntry shows one slow log entry full screen, one argument per line.
+func (m Model) viewSlowLogEntry(e types.SlowLogEntry) string {
+	width := m.Width - 2
+	meta := []string{"took " + e.Duration.String(), e.Timestamp.Format("2006-01-02 15:04:05")}
+	if e.ClientAddr != "" {
+		meta = append(meta, e.ClientAddr)
+	}
+	if e.ClientName != "" {
+		meta = append(meta, e.ClientName)
+	}
+	args := slowLogArgs(e)
+	lines := []string{
+		bottomBar(width, keyNameStyle.Render(fmt.Sprintf("Slow Log #%d", e.ID)), "", dimStyle.Render(fmt.Sprintf("%d of %d", m.slowLogCursor+1, len(m.SlowLogEntries)))),
+		dimStyle.Render(strings.Join(meta, "  ·  ")),
+		dimStyle.Render(strings.Repeat("─", width)),
+	}
+	var body []string
+	if len(args) > 0 {
+		verb := strings.ToUpper(args[0])
+		head := slowLogVerbStyle(verb).Render(verb)
+		if len(args) > 1 && slowLogPairs(verb) != 1 {
+			key, _ := slowLogArg(args[1])
+			head += "  " + keyNameStyle.Render(truncateRunes(key, width-lipgloss.Width(head)-2))
+		}
+		body = append(append(body, head, ""), slowLogBody(args, width)...)
+	}
+	if room := m.Height - len(lines) - 2; len(body) > room {
+		body = append(body[:max(room-1, 0)], dimStyle.Render(fmt.Sprintf("… %d more lines", len(body)-max(room-1, 0))))
+	}
+	lines = append(lines, body...)
+	return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render("enter/esc/click:back"), ""))
+}
 
-	return m.renderModal(b.String())
+// slowLogArgs returns an entry's arguments, splitting the joined command when Redis gave none.
+func slowLogArgs(e types.SlowLogEntry) []string {
+	if len(e.Args) > 0 {
+		return e.Args
+	}
+	return strings.Fields(e.Command)
+}
+
+// slowArgKind tells how a slow log argument should be colored.
+type slowArgKind int
+
+const (
+	slowArgText slowArgKind = iota
+	slowArgBinary
+	slowArgNote
+)
+
+// slowLogArg renders one argument as readable text, summarizing binary payloads and Redis's truncation notes.
+func slowLogArg(a string) (string, slowArgKind) {
+	if strings.HasPrefix(a, "... (") && strings.HasSuffix(a, " more arguments)") {
+		return strings.TrimPrefix(a, "... "), slowArgNote
+	}
+	size, more := len(a), ""
+	if i := strings.LastIndex(a, "... ("); i >= 0 && strings.HasSuffix(a, " more bytes)") {
+		var n int
+		if _, err := fmt.Sscanf(a[i:], "... (%d more bytes)", &n); err == nil {
+			a, size, more = a[:i], i+n, fmt.Sprintf(" (+%d B)", n)
+		}
+	}
+	if escapeControl(a) != a {
+		label := "binary"
+		if strings.HasPrefix(a, "\x1f\x8b") {
+			label = "gzip"
+		}
+		return fmt.Sprintf("‹%s %s›", label, formatBytes(int64(size))), slowArgBinary
+	}
+	if more != "" {
+		return a + "…" + more, slowArgText
+	}
+	return a, slowArgText
+}
+
+// slowLogArgStyle colors an argument: IDs like key detail, binary summaries and notes dim.
+func slowLogArgStyle(text string, kind slowArgKind) lipgloss.Style {
+	switch {
+	case kind != slowArgText:
+		return metaDimStyle
+	case decode.IsID(text):
+		return idStyle
+	}
+	return normalStyle
+}
+
+// slowLogVerbs groups commands so each kind gets its own color.
+var slowLogVerbs = map[string]string{
+	"GET": "read", "MGET": "read", "HGET": "read", "HMGET": "read", "HGETALL": "read", "HKEYS": "read", "HVALS": "read",
+	"HSCAN": "read", "SCAN": "read", "SSCAN": "read", "ZSCAN": "read", "KEYS": "read", "EXISTS": "read", "TYPE": "read",
+	"TTL": "read", "PTTL": "read", "STRLEN": "read", "GETRANGE": "read", "LRANGE": "read", "LINDEX": "read", "LLEN": "read",
+	"SMEMBERS": "read", "SCARD": "read", "ZRANGE": "read", "ZRANGEBYSCORE": "read", "ZREVRANGE": "read", "ZCARD": "read",
+	"XRANGE": "read", "XREVRANGE": "read", "XREAD": "read", "JSON.GET": "read", "DUMP": "read", "MEMORY": "read",
+	"SET": "write", "SETEX": "write", "SETNX": "write", "MSET": "write", "HSET": "write", "HMSET": "write", "HSETNX": "write",
+	"LPUSH": "write", "RPUSH": "write", "LSET": "write", "SADD": "write", "ZADD": "write", "XADD": "write", "INCR": "write",
+	"INCRBY": "write", "DECR": "write", "APPEND": "write", "EXPIRE": "write", "PEXPIRE": "write", "RENAME": "write",
+	"RESTORE": "write", "JSON.SET": "write", "PERSIST": "write", "COPY": "write",
+	"DEL": "delete", "UNLINK": "delete", "HDEL": "delete", "SREM": "delete", "ZREM": "delete", "LREM": "delete",
+	"LPOP": "delete", "RPOP": "delete", "XDEL": "delete", "FLUSHALL": "delete", "FLUSHDB": "delete", "GETDEL": "delete",
+}
+
+// slowLogVerbStyles colors reads green, writes yellow, deletes red, and everything else purple.
+var slowLogVerbStyles = map[string]lipgloss.Style{
+	"read":   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("42")),
+	"write":  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214")),
+	"delete": lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("203")),
+	"":       lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("141")),
+}
+
+// slowLogVerbStyle returns the color for a command name.
+func slowLogVerbStyle(verb string) lipgloss.Style {
+	return slowLogVerbStyles[slowLogVerbs[verb]]
+}
+
+// slowLogExtra counts the arguments after the key, including those Redis left out of the log.
+func slowLogExtra(args []string) int {
+	n := max(len(args)-2, 0)
+	if n > 0 {
+		var more int
+		if _, err := fmt.Sscanf(args[len(args)-1], "... (%d more arguments)", &more); err == nil {
+			n += more - 1
+		}
+	}
+	return n
+}
+
+// slowLogCommand renders a command as its name, key, and a count of the remaining arguments, within width.
+func slowLogCommand(args []string, width int) (string, string) {
+	if len(args) == 0 {
+		return "", ""
+	}
+	verb := strings.ToUpper(args[0])
+	plain, styled := verb, slowLogVerbStyle(verb).Render(verb)
+	extra := ""
+	if n := slowLogExtra(args); n > 0 {
+		extra = fmt.Sprintf("  +%d args", n)
+	}
+	if len(args) > 1 {
+		key, kind := slowLogArg(args[1])
+		key = truncateRunes(key, width-len([]rune(verb))-1-len(extra))
+		style := hashFieldStyle
+		if kind != slowArgText {
+			style = metaDimStyle
+		}
+		plain += " " + key
+		styled += " " + style.Render(key)
+	}
+	return truncateRunes(plain+extra, width), styled + dimStyle.Render(extra)
+}
+
+// slowLogPairs reports where field/value pairs start for commands that take them, or -1.
+func slowLogPairs(verb string) int {
+	switch verb {
+	case "HSET", "HMSET", "HSETNX":
+		return 2
+	case "MSET", "MSETNX":
+		return 1
+	}
+	return -1
+}
+
+// slowLogBody lays out the arguments after the command: field → value pairs where the command takes them, else one per line.
+func slowLogBody(args []string, width int) []string {
+	verb := strings.ToUpper(args[0])
+	start := slowLogPairs(verb)
+	var body []string
+	if start < 0 {
+		start = min(2, len(args))
+		for i, a := range args[start:] {
+			text, kind := slowLogArg(a)
+			idx := fmt.Sprintf("%3d  ", i+1)
+			for j, l := range wrapPlainLines([]string{text}, width-len(idx)) {
+				if j > 0 {
+					idx = strings.Repeat(" ", len(idx))
+				}
+				body = append(body, dimStyle.Render(idx)+slowLogArgStyle(text, kind).Render(l))
+			}
+		}
+		return body
+	}
+	rest := args[start:]
+	fw := 0
+	for i := 0; i < len(rest); i += 2 {
+		f, _ := slowLogArg(rest[i])
+		fw = max(fw, len([]rune(f)))
+	}
+	fw = min(fw, width/2)
+	for i := 0; i < len(rest); i += 2 {
+		f, fk := slowLogArg(rest[i])
+		if fk == slowArgNote || i+1 == len(rest) {
+			body = append(body, slowLogArgStyle(f, fk).Render(truncateRunes(f, width)))
+			continue
+		}
+		v, vk := slowLogArg(rest[i+1])
+		if vk == slowArgNote {
+			body = append(body, hashFieldStyle.Render(truncateRunes(f, width)), metaDimStyle.Render(v))
+			break
+		}
+		field := padRight(truncateRunes(f, fw), fw)
+		for j, l := range wrapPlainLines([]string{v}, width-fw-5) {
+			lead := hashFieldStyle.Render(field) + dimStyle.Render("  →  ")
+			if j > 0 {
+				lead = strings.Repeat(" ", fw+5)
+			}
+			body = append(body, lead+slowLogArgStyle(v, vk).Render(l))
+		}
+	}
+	return body
 }
 
 func (m Model) viewLuaScript() string {

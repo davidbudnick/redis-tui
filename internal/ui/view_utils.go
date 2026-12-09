@@ -611,6 +611,75 @@ func ensureDetailCursorVisible(cursor, scroll, total, maxVisible int) (int, int)
 	return cursor, scroll
 }
 
+// fullScreen pads lines to the terminal height with a footer on the last row, indented by one column.
+func (m Model) fullScreen(lines []string, footer string) string {
+	for len(lines) < m.Height-1 {
+		lines = append(lines, "")
+	}
+	lines = append(lines[:m.Height-1], footer)
+	for i, l := range lines {
+		lines[i] = " " + l + strings.Repeat(" ", max(m.Width-1-lipgloss.Width(l), 0))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// listRow is one row of a full-screen list: plain text for the selection band and its colored form.
+type listRow struct {
+	plain, styled string
+}
+
+// listView describes a full-screen list: title bar, optional subtitle, column header, rows, and footer help.
+type listView struct {
+	title, info, sub, header, empty, help string
+	rows                                  []listRow
+	sel                                   int
+	tail                                  bool
+	edit                                  string
+}
+
+// listWidth is the room for a list row after the selection marker.
+func (m Model) listWidth() int {
+	return max(m.Width-4, 20)
+}
+
+// cell escapes, truncates, and pads s to exactly w columns.
+func cell(s string, w int) string {
+	return padRight(truncateRunes(escapeControl(s), w), w)
+}
+
+// listScreen renders a full-screen list that scrolls to keep the selected row in view.
+func (m Model) listScreen(v listView) string {
+	width := m.Width - 2
+	lines := []string{bottomBar(width, keyNameStyle.Render(v.title), "", dimStyle.Render(v.info)), dimStyle.Render(v.sub)}
+	n := len(v.rows)
+	if n == 0 {
+		lines = append(lines, dimStyle.Render(v.empty))
+		return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render(v.help), ""))
+	}
+	lines = append(lines, headerStyle.Render("  "+v.header), dimStyle.Render(strings.Repeat("─", width)))
+	sel := v.sel
+	if v.tail {
+		sel = n - 1
+	}
+	sel, start, end := windowRange(sel, n, slowLogVisible(m.Height))
+	for i := start; i < end; i++ {
+		r := v.rows[i]
+		switch {
+		case v.tail || i != sel:
+			lines = append(lines, "  "+r.styled)
+		case v.edit != "":
+			lines = append(lines, selectedStyle.Render("▶ "+r.plain)+v.edit)
+		default:
+			lines = append(lines, selectedStyle.Render(padRight("▶ "+r.plain, width)))
+		}
+	}
+	pos := fmt.Sprintf("%d of %d", sel+1, n)
+	if v.tail {
+		pos = fmt.Sprintf("%d-%d of %d", start+1, end, n)
+	}
+	return m.fullScreen(lines, bottomBar(width, dimStyle.Render(pos), helpStyle.Render(v.help), ""))
+}
+
 func (m Model) renderModal(content string) string {
 	modalWidth := min(60, m.Width-10)
 	modalStyle := lipgloss.NewStyle().

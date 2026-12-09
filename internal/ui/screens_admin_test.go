@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -250,9 +251,48 @@ func TestHandleSlowLogScreen(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		_, _ = m.handleSlowLogScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
 	})
-	t.Run("enter exits", func(t *testing.T) {
+	t.Run("navigate, open and close an entry", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		_, _ = m.handleSlowLogScreen(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m.Screen = types.ScreenSlowLog
+		m.Height = 11
+		for i := range 10 {
+			m.SlowLogEntries = append(m.SlowLogEntries, types.SlowLogEntry{ID: int64(i)})
+		}
+		steps := []struct {
+			key  tea.KeyPressMsg
+			want int
+		}{
+			{keyMsg('k'), 0}, {keyMsg('j'), 1}, {tea.KeyPressMsg{Code: tea.KeyPgDown}, 6}, {tea.KeyPressMsg{Code: tea.KeyPgDown}, 9},
+			{keyMsg('j'), 9}, {tea.KeyPressMsg{Code: tea.KeyPgUp}, 4}, {keyMsg('g'), 0}, {keyMsg('G'), 9}, {keyMsg('k'), 8},
+		}
+		for _, s := range steps {
+			res, _ := m.handleSlowLogScreen(s.key)
+			m = res.(Model)
+			if m.slowLogCursor != s.want {
+				t.Fatalf("after %q cursor = %d, want %d", s.key.String(), m.slowLogCursor, s.want)
+			}
+		}
+		res, _ := m.handleSlowLogScreen(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m = res.(Model)
+		if !m.slowLogDetail || !strings.Contains(m.viewSlowLog(), "Slow Log #8") {
+			t.Fatal("enter should open the selected entry")
+		}
+		for _, k := range []rune{'j', 'k', 'k', 'x'} {
+			res, _ = m.handleSlowLogScreen(keyMsg(k))
+			m = res.(Model)
+		}
+		res, _ = m.handleSlowLogScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
+		m = res.(Model)
+		if m.slowLogDetail || m.slowLogCursor != 8 || m.Screen != types.ScreenSlowLog {
+			t.Fatalf("esc should close the entry only: detail=%v cursor=%d screen=%v", m.slowLogDetail, m.slowLogCursor, m.Screen)
+		}
+	})
+	t.Run("enter with no entries stays on list", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		res, _ := m.handleSlowLogScreen(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if res.(Model).slowLogDetail {
+			t.Error("no entry to open")
+		}
 	})
 	t.Run("r reloads", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -538,4 +578,51 @@ func TestHandleLiveMetricsScreen(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		_, _ = m.handleLiveMetricsScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
 	})
+}
+
+func TestHandleSlowLogMouse(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Screen = types.ScreenSlowLog
+	m.Height = 11
+	for i := range 10 {
+		m.SlowLogEntries = append(m.SlowLogEntries, types.SlowLogEntry{ID: int64(i)})
+	}
+	send := func(msg tea.Msg) {
+		res, _ := m.Update(msg)
+		m = res.(Model)
+	}
+	send(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	send(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	send(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	send(tea.MouseWheelMsg{Button: tea.MouseWheelLeft})
+	if m.slowLogCursor != 1 {
+		t.Fatalf("wheel cursor = %d, want 1", m.slowLogCursor)
+	}
+	send(tea.MouseClickMsg{Button: tea.MouseRight, Y: slowLogTop + 3})
+	send(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 1})
+	send(tea.MouseClickMsg{Button: tea.MouseLeft, Y: slowLogTop + 20})
+	if m.slowLogDetail {
+		t.Fatal("clicks off the rows should not open an entry")
+	}
+	send(tea.MouseClickMsg{Button: tea.MouseLeft, Y: slowLogTop + 3})
+	if !m.slowLogDetail || m.slowLogCursor != 3 {
+		t.Fatalf("click should open row 3: detail=%v cursor=%d", m.slowLogDetail, m.slowLogCursor)
+	}
+	send(tea.MouseClickMsg{Button: tea.MouseLeft, Y: slowLogTop})
+	if m.slowLogDetail {
+		t.Fatal("click in an entry should close it")
+	}
+	m.Screen = types.ScreenKeys
+	send(tea.MouseClickMsg{Button: tea.MouseLeft, Y: slowLogTop})
+	if m.slowLogDetail {
+		t.Fatal("mouse is ignored outside the slow log")
+	}
+	if v := m.View(); v.MouseMode != tea.MouseModeNone {
+		t.Error("mouse capture should stay off outside the slow log")
+	}
+	m.Screen = types.ScreenSlowLog
+	m.Width, m.Height = 120, 20
+	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion || !strings.Contains(v.Content, "Slow Log") {
+		t.Error("slow log should capture the mouse")
+	}
 }

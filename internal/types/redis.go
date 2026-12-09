@@ -99,6 +99,7 @@ type SlowLogEntry struct {
 	Timestamp  time.Time
 	Duration   time.Duration
 	Command    string
+	Args       []string
 	ClientAddr string
 	ClientName string
 }

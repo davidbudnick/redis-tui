@@ -182,6 +182,7 @@ func (c *Client) SlowLogGet(count int64) ([]types.SlowLogEntry, error) {
 			Timestamp:  log.Time,
 			Duration:   log.Duration,
 			Command:    strings.Join(log.Args, " "),
+			Args:       log.Args,
 			ClientAddr: log.ClientAddr,
 			ClientName: log.ClientName,
 		}

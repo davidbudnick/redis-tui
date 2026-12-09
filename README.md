@@ -96,7 +96,7 @@ Press `?` and type to filter every keybinding by key, description, or section.
 - **Live metrics dashboard** — real-time ops/sec, memory, CPU, network I/O, hit rate, and client count with scrolling ASCII charts; cluster node count display
 - **Server info** — version, mode, OS, uptime, memory, and connected clients
 - **Memory stats** — detailed usage breakdown and top keys by memory consumption
-- **Slow log** — view slow query entries with execution time and command details
+- **Slow log** — full-screen, scrollable table with commands colored by kind (read, write, delete); click or press enter to see the full call with `field → value` pairs and binary payloads summarized
 - **Client list** — view all connected Redis clients with address, age, and command info
 - **Keyspace events** — subscribe to keyspace notifications (set, del, expire, etc.)
 - **Export/Import** — JSON-based key backup and restore

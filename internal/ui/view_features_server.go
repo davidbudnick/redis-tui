@@ -5,40 +5,23 @@ import (
 	"strings"
 )
 
+// viewClientList lists connected clients full screen.
 func (m Model) viewClientList() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Connected Clients"))
-	b.WriteString("\n\n")
-
-	if len(m.ClientList) == 0 {
-		b.WriteString(dimStyle.Render("No clients connected."))
-	} else {
-		header := fmt.Sprintf("  %-20s %-15s %-10s", "Address", "Name", "Age")
-		b.WriteString(headerStyle.Render(header))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(strings.Repeat("─", 50)))
-		b.WriteString("\n")
-
-		for i, client := range m.ClientList {
-			name := client.Name
-			if name == "" {
-				name = "-"
-			}
-			line := fmt.Sprintf("%-20s %-15s %-10s", client.Addr, name, client.Age)
-			if i == m.SelectedClientIdx {
-				b.WriteString(selectedStyle.Render("▶ " + line))
-			} else {
-				b.WriteString(normalStyle.Render("  " + line))
-			}
-			b.WriteString("\n")
+	w := m.listWidth()
+	rows := make([]listRow, len(m.ClientList))
+	for i, c := range m.ClientList {
+		name := c.Name
+		if name == "" {
+			name = "-"
 		}
+		addr, n, age := cell(c.Addr, 24), cell(name, 20), truncateRunes(c.Age.String(), w-46)
+		rows[i] = listRow{plain: addr + "  " + n + "  " + age, styled: normalStyle.Render(addr) + "  " + hashFieldStyle.Render(n) + "  " + dimStyle.Render(age)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  r:refresh  esc:back"))
-
-	return m.renderModalWide(b.String())
+	return m.listScreen(listView{
+		title: "Connected Clients", info: fmt.Sprintf("%d clients", len(rows)), empty: "No clients connected.",
+		header: fmt.Sprintf("%-24s  %-20s  %s", "Address", "Name", "Age"), rows: rows, sel: m.SelectedClientIdx,
+		help: "j/k:nav  r:refresh  esc:back",
+	})
 }
 
 func (m Model) viewMemoryStats() string {
@@ -83,85 +66,44 @@ func (m Model) viewMemoryStats() string {
 	return m.renderModal(b.String())
 }
 
+// viewClusterInfo lists cluster nodes full screen.
 func (m Model) viewClusterInfo() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Cluster Info"))
-	b.WriteString("\n\n")
-
-	if !m.ClusterEnabled {
-		b.WriteString(dimStyle.Render("Cluster mode is not enabled on this Redis instance."))
-	} else if len(m.ClusterNodes) == 0 {
-		b.WriteString(dimStyle.Render("No cluster nodes found."))
-	} else {
-		header := fmt.Sprintf("  %-20s %-10s %-15s", "Node", "Role", "Slots")
-		b.WriteString(headerStyle.Render(header))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(strings.Repeat("─", 50)))
-		b.WriteString("\n")
-
-		for i, node := range m.ClusterNodes {
-			slots := node.Slots
-			if slots == "" {
-				slots = "-"
-			}
-			nodeID := node.ID
-			if len(nodeID) > 8 {
-				nodeID = nodeID[:8] + "..."
-			}
-			line := fmt.Sprintf("%-20s %-10s %-15s", nodeID, node.Role, slots)
-			if i == m.SelectedNodeIdx {
-				b.WriteString(selectedStyle.Render("▶ " + line))
-			} else {
-				b.WriteString(normalStyle.Render("  " + line))
-			}
-			b.WriteString("\n")
+	w := m.listWidth()
+	rows := make([]listRow, len(m.ClusterNodes))
+	for i, node := range m.ClusterNodes {
+		slots := node.Slots
+		if slots == "" {
+			slots = "-"
 		}
+		id, addr, role, sl := cell(node.ID, 12), cell(node.Addr, 24), cell(node.Role, 8), truncateRunes(slots, w-50)
+		rows[i] = listRow{plain: id + "  " + addr + "  " + role + "  " + sl, styled: idStyle.Render(id) + "  " + normalStyle.Render(addr) + "  " + keyStyle.Render(role) + "  " + dimStyle.Render(sl)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  r:refresh  esc:back"))
-
-	return m.renderModalWide(b.String())
+	empty := "No cluster nodes found."
+	if !m.ClusterEnabled {
+		empty, rows = "Cluster mode is not enabled on this Redis instance.", nil
+	}
+	return m.listScreen(listView{
+		title: "Cluster Info", info: fmt.Sprintf("%d nodes", len(rows)), empty: empty,
+		header: fmt.Sprintf("%-12s  %-24s  %-8s  %s", "Node", "Address", "Role", "Slots"), rows: rows, sel: m.SelectedNodeIdx,
+		help: "j/k:nav  r:refresh  esc:back",
+	})
 }
 
+// viewKeyspaceEvents shows the newest keyspace events full screen.
 func (m Model) viewKeyspaceEvents() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Keyspace Events"))
-	b.WriteString("\n\n")
-
+	w := m.listWidth()
+	rows := make([]listRow, len(m.KeyspaceEvents))
+	for i, e := range m.KeyspaceEvents {
+		at, ev, k := e.Timestamp.Format("15:04:05"), cell(e.Event, 12), truncateRunes(escapeControl(e.Key), w-24)
+		rows[i] = listRow{plain: at + "  " + ev + "  " + k, styled: dimStyle.Render(at) + "  " + keyStyle.Render(ev) + "  " + normalStyle.Render(k)}
+	}
+	sub := dimStyle.Render("o Not subscribed")
 	if m.KeyspaceSubActive {
-		b.WriteString(successStyle.Render("* Listening for events..."))
-	} else {
-		b.WriteString(dimStyle.Render("o Not subscribed"))
+		sub = successStyle.Render("* Listening for events...")
 	}
-	b.WriteString("\n\n")
-
-	if len(m.KeyspaceEvents) == 0 {
-		b.WriteString(dimStyle.Render("No events received yet."))
-	} else {
-		header := fmt.Sprintf("%-12s %-10s %-30s", "Time", "Event", "Key")
-		b.WriteString(headerStyle.Render(header))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(strings.Repeat("─", 55)))
-		b.WriteString("\n")
-
-		// Show last 15 events
-		start := 0
-		if len(m.KeyspaceEvents) > 15 {
-			start = len(m.KeyspaceEvents) - 15
-		}
-		for _, event := range m.KeyspaceEvents[start:] {
-			fmt.Fprintf(&b, "%-12s %-10s %-30s\n",
-				event.Timestamp.Format("15:04:05"),
-				event.Event,
-				truncate(event.Key, 30))
-		}
-	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("c:clear  esc:back"))
-
-	return m.renderModalWide(b.String())
+	return m.listScreen(listView{
+		title: "Keyspace Events", info: fmt.Sprintf("%d events", len(rows)), sub: sub, empty: "No events received yet.",
+		header: fmt.Sprintf("%-8s  %-12s  %s", "Time", "Event", "Key"), rows: rows, tail: true,
+		help: "c:clear  esc:back",
+	})
 }

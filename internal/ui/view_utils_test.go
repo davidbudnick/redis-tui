@@ -3,10 +3,12 @@ package ui
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -614,5 +616,47 @@ func TestPreviewPanelHeaderMeta(t *testing.T) {
 	m.PreviewValue = types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": "v", "g": "w"}}
 	if out := m.buildPreviewPanel(70); !strings.Contains(out, "2 fields") || !strings.Contains(out, "f") {
 		t.Errorf("hash preview header:\n%s", out)
+	}
+}
+
+func TestListScreenFitsAndScrolls(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 80, 12
+	rows := make([]listRow, 40)
+	for i := range rows {
+		c := cell(fmt.Sprintf("key-%02d\x01%s", i, strings.Repeat("x", 200)), m.listWidth())
+		rows[i] = listRow{plain: c, styled: c}
+	}
+	check := func(name, out string) {
+		t.Helper()
+		lines := strings.Split(out, "\n")
+		if len(lines) != m.Height {
+			t.Errorf("%s: %d lines, want %d", name, len(lines), m.Height)
+		}
+		for _, l := range lines {
+			if lipgloss.Width(l) > m.Width {
+				t.Errorf("%s: line wider than screen: %q", name, l)
+			}
+		}
+		if strings.Contains(out, "\x01") {
+			t.Errorf("%s: raw control byte leaked", name)
+		}
+	}
+	out := m.listScreen(listView{title: "T", header: "Key", rows: rows, sel: 30, help: "esc:back"})
+	check("selected", out)
+	if !strings.Contains(out, "▶ key-30") || strings.Contains(out, "key-20") || !strings.Contains(out, "31 of 40") {
+		t.Errorf("window should follow the selection:\n%s", out)
+	}
+	out = m.listScreen(listView{title: "T", rows: rows, tail: true})
+	check("tail", out)
+	if !strings.Contains(out, "key-39") || strings.Contains(out, "▶") || !strings.Contains(out, "35-40 of 40") {
+		t.Errorf("tail should show the newest rows without a band:\n%s", out)
+	}
+	out = m.listScreen(listView{title: "T", rows: rows[:2], sel: 1, edit: "[input]"})
+	if !strings.Contains(out, "[input]") {
+		t.Errorf("edit row should show the input:\n%s", out)
+	}
+	if out := m.listScreen(listView{title: "T", empty: "nothing here"}); !strings.Contains(out, "nothing here") {
+		t.Errorf("empty list:\n%s", out)
 	}
 }

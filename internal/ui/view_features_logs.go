@@ -8,88 +8,36 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+// viewLogs lists application log entries full screen.
 func (m Model) viewLogs() string {
-	var b strings.Builder
-
 	var logs []string
 	if m.Logs != nil {
 		logs = m.Logs.GetLogs()
 	}
-
-	b.WriteString(titleStyle.Render(fmt.Sprintf("Application Logs (%d entries)", len(logs))))
-	b.WriteString("\n\n")
-
-	if m.Logs == nil || len(logs) == 0 {
-		b.WriteString(dimStyle.Render("No logs yet. Logs will appear as you use the app."))
-		b.WriteString("\n\n")
-		b.WriteString(helpStyle.Render("esc:close"))
-		return m.renderModalWide(b.String())
-	}
-
-	// If showing detail view for a log entry
 	if m.ShowingLogDetail && m.LogCursor < len(logs) {
 		return m.viewLogDetail(logs[m.LogCursor])
 	}
-
-	// Calculate visible window
-	maxVisible := max(m.Height-12, 5)
-	startIdx := 0
-	if m.LogCursor >= maxVisible {
-		startIdx = m.LogCursor - maxVisible + 1
-	}
-	endIdx := min(startIdx+maxVisible, len(logs))
-
-	// Header
-	b.WriteString(headerStyle.Render(fmt.Sprintf("%-10s  %-6s  %s", "Time", "Level", "Message")))
-	b.WriteString("\n")
-	b.WriteString(dimStyle.Render(strings.Repeat("─", 80)))
-	b.WriteString("\n")
-
-	for i := startIdx; i < endIdx; i++ {
-		logLine := logs[i]
-		entry := parseLogEntry(logLine)
-
-		// Format level with color
-		var levelStyled string
-		switch entry.Level {
+	w := m.listWidth()
+	rows := make([]listRow, len(logs))
+	for i, line := range logs {
+		e := parseLogEntry(line)
+		levelStyle := dimStyle
+		switch e.Level {
 		case "ERROR":
-			levelStyled = errorStyle.Render(fmt.Sprintf("%-6s", entry.Level))
+			levelStyle = errorStyle
 		case "WARN":
-			levelStyled = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(fmt.Sprintf("%-6s", entry.Level))
+			levelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 		case "INFO":
-			levelStyled = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Render(fmt.Sprintf("%-6s", entry.Level))
-		default:
-			levelStyled = dimStyle.Render(fmt.Sprintf("%-6s", entry.Level))
+			levelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
 		}
-
-		msg := entry.Msg
-		if len(msg) > 55 {
-			msg = msg[:52] + "..."
-		}
-
-		timeStr := entry.Time
-		if timeStr == "" {
-			timeStr = "          "
-		}
-
-		if i == m.LogCursor {
-			plainLine := fmt.Sprintf("%-10s  %-6s  %s", timeStr, entry.Level, msg)
-			b.WriteString(selectedStyle.Render(plainLine))
-		} else {
-			fmt.Fprintf(&b, "%-10s  %s  %s", timeStr, levelStyled, normalStyle.Render(msg))
-		}
-		b.WriteString("\n")
+		at, lvl, msg := cell(e.Time, 10), cell(e.Level, 6), truncateRunes(escapeControl(e.Msg), w-20)
+		rows[i] = listRow{plain: at + "  " + lvl + "  " + msg, styled: dimStyle.Render(at) + "  " + levelStyle.Render(lvl) + "  " + normalStyle.Render(msg)}
 	}
-
-	if len(logs) > maxVisible {
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", startIdx+1, endIdx, len(logs))))
-	}
-
-	b.WriteString("\n\n")
-	b.WriteString(helpStyle.Render("j/k:navigate  enter:details  esc:close"))
-
-	return m.renderModalWide(b.String())
+	return m.listScreen(listView{
+		title: "Application Logs", info: fmt.Sprintf("%d entries", len(rows)), empty: "No logs yet. Logs will appear as you use the app.",
+		header: fmt.Sprintf("%-10s  %-6s  %s", "Time", "Level", "Message"), rows: rows, sel: m.LogCursor,
+		help: "j/k:navigate  enter:details  esc:close",
+	})
 }
 
 func (m Model) viewLogDetail(logLine string) string {

@@ -35,6 +35,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		return m.handlePaste(msg)
 
+	case tea.MouseClickMsg, tea.MouseWheelMsg:
+		if m.Screen == types.ScreenSlowLog {
+			return m.handleSlowLogMouse(msg)
+		}
+		return m, nil
+
 	case types.SearchDebounceMsg:
 		if msg.Seq == m.SearchSeq {
 			pattern := m.Inputs.PatternInput.Value()

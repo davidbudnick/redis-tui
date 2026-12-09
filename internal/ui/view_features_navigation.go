@@ -8,62 +8,38 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+// viewFavorites lists favorite keys full screen.
 func (m Model) viewFavorites() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Favorites"))
-	b.WriteString("\n\n")
-
-	if len(m.Favorites) == 0 {
-		b.WriteString(dimStyle.Render("No favorites yet."))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render("Press 'f' on a key to add it."))
-	} else {
-		for i, fav := range m.Favorites {
-			prefix := "  "
-			connName := fav.Connection
-			if connName == "" {
-				connName = fav.Label
-			}
-			if i == m.SelectedFavIdx {
-				b.WriteString(selectedStyle.Render(fmt.Sprintf("▶ %-40s %s", truncate(fav.Key, 40), connName)))
-			} else {
-				b.WriteString(normalStyle.Render(fmt.Sprintf("%s%-40s %s", prefix, truncate(fav.Key, 40), dimStyle.Render(connName))))
-			}
-			b.WriteString("\n")
+	w := m.listWidth()
+	rows := make([]listRow, len(m.Favorites))
+	for i, fav := range m.Favorites {
+		conn := fav.Connection
+		if conn == "" {
+			conn = fav.Label
 		}
+		k, c := cell(fav.Key, w-22), cell(conn, 20)
+		rows[i] = listRow{plain: k + "  " + c, styled: normalStyle.Render(k) + "  " + dimStyle.Render(c)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  enter:view  d:remove  esc:back"))
-
-	return m.renderModal(b.String())
+	return m.listScreen(listView{
+		title: "Favorites", info: fmt.Sprintf("%d keys", len(rows)), empty: "No favorites yet. Press 'f' on a key to add it.",
+		header: fmt.Sprintf("%-*s  %s", w-22, "Key", "Connection"), rows: rows, sel: m.SelectedFavIdx,
+		help: "j/k:nav  enter:view  d:remove  esc:back",
+	})
 }
 
+// viewRecentKeys lists recently opened keys full screen.
 func (m Model) viewRecentKeys() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Recent Keys"))
-	b.WriteString("\n\n")
-
-	if len(m.RecentKeys) == 0 {
-		b.WriteString(dimStyle.Render("No recent keys."))
-	} else {
-		for i, recent := range m.RecentKeys {
-			if i == m.SelectedRecentIdx {
-				b.WriteString(selectedStyle.Render(fmt.Sprintf("▶ %-40s", truncate(recent.Key, 40))))
-			} else {
-				b.WriteString(normalStyle.Render(fmt.Sprintf("  %-40s", truncate(recent.Key, 40))))
-			}
-			b.WriteString(dimStyle.Render(" " + recent.AccessedAt.Format("15:04:05")))
-			b.WriteString("\n")
-		}
+	w := m.listWidth()
+	rows := make([]listRow, len(m.RecentKeys))
+	for i, recent := range m.RecentKeys {
+		k, at := cell(recent.Key, w-10), recent.AccessedAt.Format("15:04:05")
+		rows[i] = listRow{plain: k + "  " + at, styled: normalStyle.Render(k) + "  " + dimStyle.Render(at)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  enter:view  esc:back"))
-
-	return m.renderModal(b.String())
+	return m.listScreen(listView{
+		title: "Recent Keys", info: fmt.Sprintf("%d keys", len(rows)), empty: "No recent keys.",
+		header: fmt.Sprintf("%-*s  %s", w-10, "Key", "Opened"), rows: rows, sel: m.SelectedRecentIdx,
+		help: "j/k:nav  enter:view  esc:back",
+	})
 }
 
 func (m Model) viewTreeView() string {
@@ -133,85 +109,42 @@ func (m Model) viewTemplates() string {
 	return m.renderModal(b.String())
 }
 
+// viewValueHistory lists saved values of the current key full screen.
 func (m Model) viewValueHistory() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Value History"))
-	b.WriteString("\n\n")
-
+	w := m.listWidth()
+	rows := make([]listRow, len(m.ValueHistory))
+	for i, entry := range m.ValueHistory {
+		at, v := entry.Timestamp.Format("2006-01-02 15:04:05"), truncateRunes(previewText(entry.Value.StringValue), w-21)
+		rows[i] = listRow{plain: at + "  " + v, styled: dimStyle.Render(at) + "  " + normalStyle.Render(v)}
+	}
+	sub := ""
 	if m.CurrentKey != nil {
-		b.WriteString(keyStyle.Render("Key: "))
-		b.WriteString(normalStyle.Render(m.CurrentKey.Key))
-		b.WriteString("\n\n")
+		sub = "Key: " + truncateRunes(escapeControl(m.CurrentKey.Key), m.Width-8)
 	}
-
-	if len(m.ValueHistory) == 0 {
-		b.WriteString(dimStyle.Render("No history available for this key."))
-	} else {
-		for i, entry := range m.ValueHistory {
-			timeStr := entry.Timestamp.Format("2006-01-02 15:04:05")
-			value := truncate(entry.Value.StringValue, 40)
-
-			if i == m.SelectedHistoryIdx {
-				b.WriteString(selectedStyle.Render(fmt.Sprintf("▶ %s  %s", timeStr, value)))
-			} else {
-				b.WriteString(dimStyle.Render(timeStr))
-				b.WriteString("  ")
-				b.WriteString(normalStyle.Render(value))
-			}
-			b.WriteString("\n")
-		}
-	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  enter:restore  esc:back"))
-
-	return m.renderModalWide(b.String())
+	return m.listScreen(listView{
+		title: "Value History", info: fmt.Sprintf("%d versions", len(rows)), sub: sub, empty: "No history available for this key.",
+		header: fmt.Sprintf("%-19s  %s", "Saved", "Value"), rows: rows, sel: m.SelectedHistoryIdx,
+		help: "j/k:nav  enter:restore  esc:back",
+	})
 }
 
+// viewExpiringKeys lists keys close to expiry full screen, coloring the TTL by urgency.
 func (m Model) viewExpiringKeys() string {
-	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Expiring Keys"))
-	b.WriteString("\n\n")
-
-	b.WriteString(dimStyle.Render(fmt.Sprintf("Keys expiring within %d seconds", m.ExpiryThreshold)))
-	b.WriteString("\n\n")
-
-	if len(m.ExpiringKeys) == 0 {
-		b.WriteString(dimStyle.Render("No keys expiring soon."))
-	} else {
-		header := fmt.Sprintf("  %-40s %-15s", "Key", "TTL")
-		b.WriteString(headerStyle.Render(header))
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(strings.Repeat("─", 60)))
-		b.WriteString("\n")
-
-		for i, key := range m.ExpiringKeys {
-			keyName := truncate(key.Key, 40)
-			ttlStr := key.TTL.String()
-
-			var ttlStyle lipgloss.Style
-			if key.TTL <= 10*time.Second {
-				ttlStyle = errorStyle
-			} else if key.TTL <= 60*time.Second {
-				ttlStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-			} else {
-				ttlStyle = normalStyle
-			}
-
-			if i == m.SelectedKeyIdx {
-				b.WriteString(selectedStyle.Render(fmt.Sprintf("▶ %-40s %-15s", keyName, ttlStr)))
-			} else {
-				b.WriteString(normalStyle.Render(fmt.Sprintf("  %-40s ", keyName)))
-				b.WriteString(ttlStyle.Render(ttlStr))
-			}
-			b.WriteString("\n")
+	w := m.listWidth()
+	rows := make([]listRow, len(m.ExpiringKeys))
+	for i, key := range m.ExpiringKeys {
+		ttlStyle := normalStyle
+		if key.TTL <= 10*time.Second {
+			ttlStyle = errorStyle
+		} else if key.TTL <= 60*time.Second {
+			ttlStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 		}
+		k, ttl := cell(key.Key, w-12), key.TTL.String()
+		rows[i] = listRow{plain: k + "  " + ttl, styled: normalStyle.Render(k) + "  " + ttlStyle.Render(ttl)}
 	}
-
-	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("j/k:nav  enter:view  esc:back"))
-
-	return m.renderModalWide(b.String())
+	return m.listScreen(listView{
+		title: "Expiring Keys", info: fmt.Sprintf("%d keys", len(rows)), sub: fmt.Sprintf("Keys expiring within %d seconds", m.ExpiryThreshold),
+		empty: "No keys expiring soon.", header: fmt.Sprintf("%-*s  %s", w-12, "Key", "TTL"), rows: rows, sel: m.SelectedKeyIdx,
+		help: "j/k:nav  enter:view  esc:back",
+	})
 }
