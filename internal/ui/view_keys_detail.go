@@ -20,25 +20,17 @@ func (m Model) viewKeyDetail() string {
 	boxWidth := detailBoxWidth(m.Width)
 	contentWidth := detailContentWidth(boxWidth)
 
-	b.WriteString(lipgloss.PlaceHorizontal(boxWidth, lipgloss.Center, titleStyle.Render("Key Detail")))
-	b.WriteString("\n\n")
+	var display strings.Builder
+	typeLabel := getTypeStyleBold(m.CurrentKey.Type).Render(string(m.CurrentKey.Type))
+	keyName := truncateRunes(escapeControl(m.CurrentKey.Key), contentWidth-2-lipgloss.Width(typeLabel))
+	display.WriteString(bottomBar(contentWidth, keyNameStyle.Render(keyName), "", typeLabel))
+	display.WriteByte('\n')
 
-	// Build metadata block and center it
-	var meta strings.Builder
-	meta.WriteString(keyStyle.Render("    Key: "))
-	meta.WriteString(normalStyle.Render(m.CurrentKey.Key))
-	meta.WriteString("\n")
-
-	meta.WriteString(keyStyle.Render("   Type: "))
-	meta.WriteString(getTypeStyleBold(m.CurrentKey.Type).Render(string(m.CurrentKey.Type)))
-	meta.WriteString("\n")
-
-	meta.WriteString(keyStyle.Render("    TTL: "))
 	ttlStr := "No expiry"
-	var ttlDetailStyle lipgloss.Style
+	ttlDetailStyle := dimStyle
 	if m.CurrentKey.TTL > 0 {
 		seconds := int(m.CurrentKey.TTL.Seconds() + 0.5) // round to nearest second
-		ttlStr = fmt.Sprintf("%ds", seconds)
+		ttlStr = humanSeconds(seconds)
 		if seconds <= 10 {
 			ttlDetailStyle = ttlCriticalStyle
 			ttlStr = "⚠ " + ttlStr
@@ -48,23 +40,21 @@ func (m Model) viewKeyDetail() string {
 		} else {
 			ttlDetailStyle = normalStyle
 		}
-	} else {
-		ttlDetailStyle = dimStyle
 	}
-	meta.WriteString(ttlDetailStyle.Render(ttlStr))
-
-	// Show memory usage if available
+	meta := []string{dimStyle.Render("TTL ") + ttlDetailStyle.Render(ttlStr)}
 	if m.MemoryUsage > 0 {
-		meta.WriteString("  ")
-		meta.WriteString(keyStyle.Render("Memory: "))
-		meta.WriteString(normalStyle.Render(formatBytes(m.MemoryUsage)))
+		meta = append(meta, normalStyle.Render(formatBytes(m.MemoryUsage))+dimStyle.Render(" in memory"))
 	}
-
-	b.WriteString(lipgloss.PlaceHorizontal(boxWidth, lipgloss.Center, meta.String()))
-	b.WriteString("\n\n")
-
-	b.WriteString(lipgloss.PlaceHorizontal(boxWidth, lipgloss.Center, keyStyle.Render("Value:")))
-	b.WriteString("\n")
+	if m.CurrentValue.Type == types.KeyTypeProtobuf {
+		meta = append(meta, dimStyle.Render(protobufMeta(m.CurrentValue)))
+		if root, _ := splitRootValues(m.CurrentValue.DecodedValue); len(root) > 0 {
+			meta = append(meta, dimStyle.Render("root ")+normalStyle.Render(strings.Join(root, ", ")))
+		}
+	}
+	display.WriteString(lipgloss.NewStyle().MaxWidth(contentWidth).Render(strings.Join(meta, dimStyle.Render("  ·  "))))
+	display.WriteByte('\n')
+	display.WriteString(dimStyle.Render(strings.Repeat("─", contentWidth)))
+	display.WriteByte('\n')
 
 	valueBox := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -82,7 +72,6 @@ func (m Model) viewKeyDetail() string {
 	_, displayScroll := ensureDetailCursorVisible(m.DetailCursor, m.DetailScroll, len(valueLines), maxVisible)
 	visible, topHint, bottomHint, displayScroll := scrollValueLines(valueLines, displayScroll, maxVisible)
 
-	var display strings.Builder
 	if topHint != "" {
 		display.WriteString(topHint)
 		display.WriteByte('\n')
@@ -93,7 +82,7 @@ func (m Model) viewKeyDetail() string {
 			// Full-width blue selection band (plain text, high contrast).
 			plain := padRight(truncateRunes(line, contentWidth), contentWidth)
 			display.WriteString(selectedStyle.Render(plain))
-		} else if m.CurrentValue.Type == types.KeyTypeProtobuf {
+		} else if m.CurrentValue.Type == types.KeyTypeProtobuf || m.CurrentValue.Type == types.KeyTypeHash {
 			display.WriteString(colorizeProtobufLine(line))
 		} else {
 			display.WriteString(line)
@@ -203,7 +192,9 @@ func buildDetailValueContent(value types.RedisValue) string {
 			for _, k := range hashKeys {
 				v := value.HashValue[k]
 				formattedValue := formatPossibleJSON(v)
-				if strings.Contains(formattedValue, "\n") {
+				if tag, body, ok := strings.Cut(formattedValue, "\n"); ok && strings.HasPrefix(tag, "(gzip") {
+					fmt.Fprintf(&vc, "◆ %s  %s\n  %s\n", k, tag, strings.ReplaceAll(body, "\n", "\n  "))
+				} else if strings.Contains(formattedValue, "\n") {
 					fmt.Fprintf(&vc, "◆ %s:\n%s\n", k, formattedValue)
 				} else {
 					fmt.Fprintf(&vc, "◆ %s: %s\n", k, formattedValue)
@@ -232,7 +223,8 @@ func buildDetailValueContent(value types.RedisValue) string {
 	case types.KeyTypeHyperLogLog:
 		fmt.Fprintf(&vc, "Estimated cardinality: %d", value.HLLCount)
 	case types.KeyTypeProtobuf:
-		vc.WriteString(formatProtobufValue(value))
+		_, body := splitRootValues(protobufBody(value))
+		vc.WriteString(body)
 	case types.KeyTypeBitmap:
 		fmt.Fprintf(&vc, "Bit count: %d\n\n", value.BitCount)
 		if len(value.BitPositions) > 0 {
@@ -268,26 +260,39 @@ func buildDetailValueContent(value types.RedisValue) string {
 
 // formatProtobufValue renders decoded protobuf metadata and text body.
 func formatProtobufValue(v types.RedisValue) string {
-	var b strings.Builder
+	return protobufMeta(v) + "\n\n" + protobufBody(v)
+}
+
+// protobufMeta summarizes the decoded format and size, such as "gzip+binary 127.7 KB → 1.6 MB".
+func protobufMeta(v types.RedisValue) string {
 	format := v.DecodedFormat
 	if format == "" {
 		format = "protobuf"
 	}
-	fmt.Fprintf(&b, "Format: %s\n", format)
-	if v.RawSize > 0 {
-		if v.DecodedSize > 0 && v.DecodedSize != v.RawSize {
-			fmt.Fprintf(&b, "Size: %s compressed → %s decoded\n", formatBytes(int64(v.RawSize)), formatBytes(int64(v.DecodedSize)))
-		} else {
-			fmt.Fprintf(&b, "Size: %s\n", formatBytes(int64(v.RawSize)))
-		}
+	switch {
+	case v.RawSize > 0 && v.DecodedSize > 0 && v.DecodedSize != v.RawSize:
+		return fmt.Sprintf("%s %s → %s", format, formatBytes(int64(v.RawSize)), formatBytes(int64(v.DecodedSize)))
+	case v.RawSize > 0:
+		return fmt.Sprintf("%s %s", format, formatBytes(int64(v.RawSize)))
 	}
-	b.WriteString("\n")
+	return format
+}
+
+// splitRootValues separates the few top-level values a decoded object graph starts with from the grouped objects after them.
+func splitRootValues(body string) ([]string, string) {
+	head, rest, ok := strings.Cut(body, "\n\n")
+	if !ok || strings.Contains(head, "\n ") || strings.HasPrefix(head, " ") || strings.Count(head, "\n") > 2 {
+		return nil, body
+	}
+	return strings.Split(head, "\n"), rest
+}
+
+// protobufBody returns the decoded text or a placeholder when decoding failed.
+func protobufBody(v types.RedisValue) string {
 	if v.DecodedValue != "" {
-		b.WriteString(v.DecodedValue)
-	} else {
-		b.WriteString("(unable to decode protobuf payload)")
+		return v.DecodedValue
 	}
-	return b.String()
+	return "(unable to decode protobuf payload)"
 }
 
 func (m Model) detailMaxScroll() int {

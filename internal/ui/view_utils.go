@@ -24,6 +24,8 @@ var (
 	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	successStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	idStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("110"))
+	keyNameStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	helpStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
 	// metaDimStyle is brighter than dimStyle for Format/Size headers and scroll hints.
 	metaDimStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
@@ -206,7 +208,11 @@ func formatPossibleJSON(s string) string {
 	}
 
 	if res, ok := decode.Gzip([]byte(s)); ok {
-		return fmt.Sprintf("(%s, %s → %s)\n%s", res.Format, formatBytes(int64(res.RawSize)), formatBytes(int64(res.DecodedSize)), formatPossibleJSON(res.Text))
+		body := res.Text
+		if res.Format == "gzip+text" {
+			body = formatPossibleJSON(body)
+		}
+		return fmt.Sprintf("(%s, %s → %s)\n%s", res.Format, formatBytes(int64(res.RawSize)), formatBytes(int64(res.DecodedSize)), body)
 	}
 
 	// First, check if this is binary data
@@ -379,7 +385,7 @@ func colorizeProtobufLine(line string) string {
 	case indentLen == 0 && rest[0] >= 'A' && rest[0] <= 'Z' && !strings.ContainsAny(rest, " :"):
 		return keyStyle.Render(rest)
 	case decode.IsID(strings.TrimSuffix(rest, "…")):
-		return indent + dimStyle.Render(rest)
+		return indent + idStyle.Render(rest)
 	}
 
 	colon := strings.IndexByte(rest, ':')
@@ -455,9 +461,14 @@ func wrapPlainLines(lines []string, width int) []string {
 			continue
 		}
 		runes := []rune(line)
+		indent := []rune(line[:min(len(line)-len(strings.TrimLeft(line, " ")), width/2)])
 		for len(runes) > width {
-			out = append(out, string(runes[:width]))
-			runes = runes[width:]
+			cut := width
+			if sp := strings.LastIndex(string(runes[len(indent):width]), " "); sp > 0 {
+				cut = len(indent) + utf8.RuneCountInString(string(runes[len(indent):width])[:sp]) + 1
+			}
+			out = append(out, strings.TrimRight(string(runes[:cut]), " "))
+			runes = append(append([]rune{}, indent...), runes[cut:]...)
 		}
 		out = append(out, string(runes))
 	}
@@ -474,7 +485,7 @@ func detailBoxWidth(width int) int {
 
 // detailContentWidth is the usable text width inside the value box (excludes padding).
 func detailContentWidth(boxWidth int) int {
-	w := boxWidth - 4 // Padding(1, 2) left+right
+	w := boxWidth - 6 // border plus Padding(1, 2) left+right
 	if w < 20 {
 		return 20
 	}
@@ -482,7 +493,21 @@ func detailContentWidth(boxWidth int) int {
 }
 
 // detailChromeLines is vertical space used by title, meta, borders, padding, and help.
-const detailChromeLines = 16
+const detailChromeLines = 11
+
+// humanSeconds renders a duration as its two largest units, such as "6d 23h" or "4m 10s".
+func humanSeconds(s int) string {
+	d, h, m := s/86400, s%86400/3600, s%3600/60
+	switch {
+	case d > 0:
+		return fmt.Sprintf("%dd %dh", d, h)
+	case h > 0:
+		return fmt.Sprintf("%dh %dm", h, m)
+	case m > 0:
+		return fmt.Sprintf("%dm %ds", m, s%60)
+	}
+	return fmt.Sprintf("%ds", s)
+}
 
 // detailMaxVisible returns how many content lines fit in the value box.
 func detailMaxVisible(height int) int {

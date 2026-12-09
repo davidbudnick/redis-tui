@@ -84,6 +84,7 @@ func gunzip(raw []byte, limit int64) ([]byte, bool) {
 // groupStrings renders each serialized object as its short class name followed by its indented values.
 func groupStrings(parts []string) string {
 	var b strings.Builder
+	indent := ""
 	for i, p := range parts {
 		if i > 0 && p == parts[i-1] {
 			continue
@@ -94,9 +95,10 @@ func groupStrings(parts []string) string {
 			}
 			b.WriteString(p[strings.LastIndexByte(p, '.')+1:])
 			b.WriteString("\n")
+			indent = "  "
 			continue
 		}
-		b.WriteString("  ")
+		b.WriteString(indent)
 		b.WriteString(p)
 		b.WriteString("\n")
 	}
@@ -127,19 +129,16 @@ func extractStrings(b []byte, limit int) []string {
 			i++
 			continue
 		}
-		if r, size := utf8.DecodeRune(b[i:]); size > 1 && r != utf8.RuneError && r >= 0xa0 {
-			cur = append(cur, b[i:i+size]...)
-			i += size
-			continue
-		}
 		if c >= 0x80 {
-			// Kryo prefixes a string with 0x80|(len+1), or marks the last char of an ASCII string with the high bit.
-			if l := int(c&0x7f) - 1; l >= minStringRun && asciiRun(b[i+1:]) >= l {
-				flush()
-				cur = append(cur, b[i+1:i+1+l]...)
-				flush()
-				i += 1 + l
-				continue
+			// Kryo prefixes a UTF-8 string with a varint of len+1 flagged 0x80, or marks the last char of an ASCII string with the high bit.
+			if l, hdr := kryoLength(b[i:]); l >= minStringRun {
+				if n, ok := prefixedString(b[i+hdr:], l); ok {
+					flush()
+					cur = append(cur, b[i+hdr:i+hdr+n]...)
+					flush()
+					i += hdr + n
+					continue
+				}
 			}
 			if c >= 0xa0 && c < 0xff && len(cur) > 0 {
 				cur = append(cur, c&0x7f)
@@ -152,13 +151,39 @@ func extractStrings(b []byte, limit int) []string {
 	return out
 }
 
-// asciiRun counts the printable ASCII bytes at the start of b.
-func asciiRun(b []byte) int {
-	n := 0
-	for n < len(b) && b[n] >= 0x20 && b[n] < 0x7f {
+// kryoLength decodes a Kryo string length header: 6 bits in the first byte, 0x40 set when 7-bit groups follow.
+func kryoLength(b []byte) (int, int) {
+	v, n := int(b[0]&0x3f), 1
+	for more, shift := b[0]&0x40 != 0, 6; more && n < len(b) && n < 5; shift += 7 {
+		v |= int(b[n]&0x7f) << shift
+		more = b[n]&0x80 != 0
 		n++
 	}
-	return n
+	return v - 1, n
+}
+
+// prefixedString returns the byte length of an l-character string at the start of b when the text run there
+// is exactly l characters, or longer and ends in a Kryo high-bit marker (another string packed right after it).
+func prefixedString(b []byte, l int) (int, bool) {
+	chars, n, i := 0, 0, 0
+	for i < len(b) {
+		r, size := utf8.DecodeRune(b[i:])
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || (r == utf8.RuneError && size == 1) {
+			break
+		}
+		if chars == l {
+			n = i
+		}
+		chars++
+		i += size
+	}
+	if chars == l {
+		return i, true
+	}
+	if chars > l && i < len(b) && b[i] >= 0xa0 && b[i] < 0xff {
+		return n, true
+	}
+	return 0, false
 }
 
 // IsID reports whether s is a bare identifier such as a UUID or number.
