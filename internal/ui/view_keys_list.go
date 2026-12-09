@@ -23,17 +23,19 @@ func (m Model) viewKeys() string {
 	leftContent := m.buildKeysListPanel(leftWidth - 2)
 
 	// Build right panel (preview)
-	rightContent := m.buildPreviewPanel(rightWidth - 2)
+	rightContent := m.buildPreviewPanel(rightWidth - 3)
 
 	// Create border styles
 	leftPanelStyle := lipgloss.NewStyle().
 		Width(leftWidth).
 		Height(m.Height-4).
+		MaxHeight(m.Height-4).
 		Padding(0, 1)
 
 	rightPanelStyle := lipgloss.NewStyle().
 		Width(rightWidth).
 		Height(m.Height-4).
+		MaxHeight(m.Height-4).
 		Padding(0, 1).
 		Border(lipgloss.NormalBorder(), false, false, false, true).
 		BorderForeground(lipgloss.Color("240"))
@@ -45,7 +47,7 @@ func (m Model) viewKeys() string {
 	content := lipgloss.JoinHorizontal(lipgloss.Top, leftPanel, rightPanel)
 
 	// Add help text at the bottom
-	helpText := helpStyle.Render("j/k:nav  enter:view  a:add  d:del  /:filter  O:logs  i:info  q:back")
+	helpText := helpStyle.Render("j/k:nav  enter:view  a:add  d:del  /:filter  r:refresh  l:more  O:logs  i:info  q:back")
 
 	return content + "\n" + helpText
 }
@@ -194,6 +196,9 @@ func (m Model) buildKeysListPanel(width int) string {
 		titleText += fmt.Sprintf(" [%d]", m.TotalKeys)
 	}
 	b.WriteString(titleStyle.Render(titleText))
+	if m.keyChanges > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("  %d changed · r:refresh", m.keyChanges)))
+	}
 	b.WriteString("\n\n")
 
 	// Pattern filter

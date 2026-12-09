@@ -104,6 +104,9 @@ func TestLooksLikeProtobuf(t *testing.T) {
 	if !LooksLikeProtobuf(s2.Encode(nil, raw)) {
 		t.Error("expected s2 protobuf to look like protobuf")
 	}
+	if !LooksLikeProtobuf([]byte{0x1f, 0x8b, 0x08}) {
+		t.Error("gzip prefix should classify as decodable binary")
+	}
 	if LooksLikeProtobuf([]byte{0xff, 0xfe, 0x00}) {
 		t.Error("random binary should not look like protobuf")
 	}

@@ -132,6 +132,23 @@ func TestRenderConnForm(t *testing.T) {
 	})
 }
 
+func TestViewKeysFixedHeight(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 150, 30
+	m.Screen = types.ScreenKeys
+	m.Keys = []types.RedisKey{{Key: "foo", Type: types.KeyTypeProtobuf}}
+	m.PreviewKey = "foo"
+	m.PreviewValue = types.RedisValue{Type: types.KeyTypeProtobuf, DecodedValue: strings.Repeat(strings.Repeat("x", 300)+"\n", 200)}
+	out := m.render()
+	lines := strings.Split(out, "\n")
+	if len(lines) != m.Height {
+		t.Fatalf("render height = %d, want %d", len(lines), m.Height)
+	}
+	if !strings.Contains(out, "r:refresh") {
+		t.Error("help bar missing")
+	}
+}
+
 func TestViewKeys(t *testing.T) {
 	t.Run("narrow terminal", func(t *testing.T) {
 		m, _, _ := newTestModel(t)

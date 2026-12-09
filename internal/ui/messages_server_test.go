@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/davidbudnick/redis-tui/internal/types"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestHandleServerInfoLoadedMsg(t *testing.T) {
@@ -346,20 +348,35 @@ func TestHandlePublishResultMsg(t *testing.T) {
 }
 
 func TestHandleKeyspaceEventMsg(t *testing.T) {
-	t.Run("set event reloads keys", func(t *testing.T) {
+	t.Run("set and del count changes without reload or status", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		msg := types.KeyspaceEventMsg{Event: types.KeyspaceEvent{Event: "set", Key: "foo"}}
-		_, cmd := m.handleKeyspaceEventMsg(msg)
-		if cmd == nil {
-			t.Error("expected reload cmd")
+		m.CurrentConn = &types.Connection{}
+		var result tea.Model = m
+		for _, ev := range []string{"set", "del"} {
+			var cmd tea.Cmd
+			result, cmd = result.(Model).handleKeyspaceEventMsg(types.KeyspaceEventMsg{Event: types.KeyspaceEvent{Event: ev, Key: "foo"}})
+			if cmd != nil {
+				t.Errorf("%s: expected no reload cmd", ev)
+			}
+		}
+		model := result.(Model)
+		if model.keyChanges != 2 || model.StatusMsg != "" {
+			t.Errorf("keyChanges = %d, status = %q", model.keyChanges, model.StatusMsg)
+		}
+		if out := model.buildKeysListPanel(80); !strings.Contains(out, "2 changed · r:refresh") {
+			t.Errorf("title missing change count: %q", out)
+		}
+		result, _ = model.handleKeysScreen(tea.KeyPressMsg{Code: 'r', Text: "r"})
+		if result.(Model).keyChanges != 0 {
+			t.Error("r should reset change count")
 		}
 	})
-	t.Run("del event reloads keys", func(t *testing.T) {
+	t.Run("disconnected ignores events", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		msg := types.KeyspaceEventMsg{Event: types.KeyspaceEvent{Event: "del", Key: "foo"}}
-		_, cmd := m.handleKeyspaceEventMsg(msg)
-		if cmd == nil {
-			t.Error("expected reload cmd")
+		msg := types.KeyspaceEventMsg{Event: types.KeyspaceEvent{Event: "set", Key: "foo"}}
+		result, _ := m.handleKeyspaceEventMsg(msg)
+		if result.(Model).keyChanges != 0 {
+			t.Error("expected no change count when disconnected")
 		}
 	})
 	t.Run("other event no cmd", func(t *testing.T) {

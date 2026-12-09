@@ -117,6 +117,7 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.Loading = true
 		m.KeyCursor = 0
+		m.keyChanges = 0
 		return m, m.Cmds.LoadKeys(m.KeyPattern, 0, m.ScanSize)
 	case "l":
 		if m.KeyCursor > 0 {

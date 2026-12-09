@@ -182,10 +182,9 @@ func (m Model) handleKeyspaceEventMsg(msg types.KeyspaceEventMsg) (tea.Model, te
 		copy(newEvents, m.KeyspaceEvents[1:])
 		m.KeyspaceEvents = newEvents
 	}
-	// Refresh keys if a key was set or deleted
-	if msg.Event.Event == "set" || msg.Event.Event == "del" {
-		m.StatusMsg = fmt.Sprintf("Key %s: %s", msg.Event.Event, msg.Event.Key)
-		return m, m.Cmds.LoadKeys(m.KeyPattern, 0, m.ScanSize)
+	// Count changes instead of reloading so a busy server does not make the list jump.
+	if m.CurrentConn != nil && (msg.Event.Event == "set" || msg.Event.Event == "del") {
+		m.keyChanges++
 	}
 	return m, nil
 }
