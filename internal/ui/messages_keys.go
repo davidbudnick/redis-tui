@@ -20,15 +20,13 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 		if m.KeyCursor == 0 {
 			m.Keys = msg.Keys
 			m.SelectedKeyIdx = 0
+			clear(m.previewCache)
 		} else {
 			m.Keys = append(m.Keys, msg.Keys...)
 		}
 		m.KeyCursor = msg.Cursor
 		m.TotalKeys = msg.TotalKeys
-		// Load preview for selected key
-		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys) {
-			return m, m.Cmds.LoadKeyPreview(m.Keys[m.SelectedKeyIdx].Key)
-		}
+		return m, m.selectKeyPreview()
 	}
 	return m, nil
 }
@@ -54,6 +52,16 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 }
 
 func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Model, tea.Cmd) {
+	delete(m.previewInflight, msg.Key)
+	if msg.Err == nil && msg.Rendered == "" {
+		msg.Rendered = renderPreview(msg.Value)
+	}
+	if msg.Err == nil && m.previewCache != nil {
+		if len(m.previewCache) >= previewCacheMax {
+			clear(m.previewCache)
+		}
+		m.previewCache[msg.Key] = cachedPreview{value: msg.Value, rendered: msg.Rendered}
+	}
 	if msg.Err != nil {
 		slog.Error("Failed to load key preview", "key", msg.Key, "error", msg.Err)
 		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys) && m.Keys[m.SelectedKeyIdx].Key == msg.Key {
@@ -67,22 +75,27 @@ func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Mod
 	if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys) && m.Keys[m.SelectedKeyIdx].Key == msg.Key {
 		m.PreviewKey = msg.Key
 		m.PreviewValue = msg.Value
-		m.PreviewRendered = ""
-		switch msg.Value.Type {
-		case types.KeyTypeString:
-			m.PreviewRendered = formatPossibleJSON(msg.Value.StringValue)
-		case types.KeyTypeJSON:
-			m.PreviewRendered = formatPossibleJSON(msg.Value.JSONValue)
-		case types.KeyTypeProtobuf:
-			m.PreviewRendered = formatProtobufValue(msg.Value)
-		case types.KeyTypeHash:
-			m.PreviewRendered = buildDetailValueContent(msg.Value)
-		}
+		m.PreviewRendered = msg.Rendered
 		if msg.Value.Type != "" && m.Keys[m.SelectedKeyIdx].Type != msg.Value.Type {
 			m.Keys[m.SelectedKeyIdx].Type = msg.Value.Type
 		}
 	}
 	return m, nil
+}
+
+// renderPreview pre-renders a preview body for the keys panel.
+func renderPreview(v types.RedisValue) string {
+	switch v.Type {
+	case types.KeyTypeString:
+		return formatPossibleJSON(v.StringValue)
+	case types.KeyTypeJSON:
+		return formatPossibleJSON(v.JSONValue)
+	case types.KeyTypeProtobuf:
+		return formatProtobufValue(v)
+	case types.KeyTypeHash:
+		return buildDetailValueContent(v)
+	}
+	return ""
 }
 
 func (m Model) handleKeyDeletedMsg(msg types.KeyDeletedMsg) (tea.Model, tea.Cmd) {

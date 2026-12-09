@@ -28,7 +28,6 @@ type Model struct {
 	KeyCursor         uint64
 	KeyPattern        string
 	SearchSeq         int
-	PreviewSeq        int
 	CurrentKey        *types.RedisKey
 	CurrentValue      types.RedisValue
 	AddKeyInputs      []textinput.Model
@@ -168,6 +167,9 @@ type Model struct {
 	// 1 Hz TTL tick does not re-pretty-print / re-colorize large payloads.
 	DetailRendered  string
 	PreviewRendered string
+
+	previewCache    map[string]cachedPreview
+	previewInflight map[string]bool
 
 	// Live metrics dashboard
 	LiveMetrics       *types.LiveMetrics

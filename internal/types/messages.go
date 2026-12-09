@@ -163,11 +163,6 @@ type SearchDebounceMsg struct {
 	Seq int
 }
 
-type PreviewDebounceMsg struct {
-	Seq int
-	Key string
-}
-
 type TTLRefreshMsg struct {
 	Keys []RedisKey
 	Err  error
@@ -333,9 +328,10 @@ type GroupsLoadedMsg struct {
 
 // KeyPreviewLoadedMsg is sent when a key preview value is loaded
 type KeyPreviewLoadedMsg struct {
-	Key   string
-	Value RedisValue
-	Err   error
+	Key      string
+	Value    RedisValue
+	Rendered string
+	Err      error
 }
 
 // LiveMetricsMsg is sent when live metrics are fetched

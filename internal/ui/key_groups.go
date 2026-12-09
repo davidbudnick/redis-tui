@@ -206,7 +206,7 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 	m.groupIdx = min(max(i, 0), len(rows)-1)
 	if r := rows[m.groupIdx]; !r.group {
 		m.SelectedKeyIdx = r.keyIdx
-		return m, m.debounceKeyPreview(), true
+		return m, m.selectKeyPreview(), true
 	}
 	return m, nil, true
 }

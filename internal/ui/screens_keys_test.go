@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,21 +17,26 @@ func seedKeys(m *Model, n int) {
 	}
 }
 
-func assertPreviewDebounce(t *testing.T, cmd tea.Cmd, wantSeq int, wantKey string) {
+func firstPreviewLoad(t *testing.T, cmd tea.Cmd) types.KeyPreviewLoadedMsg {
 	t.Helper()
 	if cmd == nil {
-		t.Fatal("expected debounce cmd")
+		t.Fatal("expected preview cmd")
 	}
 	msg := cmd()
-	deb, ok := msg.(types.PreviewDebounceMsg)
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		msg = batch[0]()
+	}
+	loaded, ok := msg.(types.KeyPreviewLoadedMsg)
 	if !ok {
-		t.Fatalf("expected PreviewDebounceMsg, got %T", msg)
+		t.Fatalf("expected KeyPreviewLoadedMsg, got %T", msg)
 	}
-	if deb.Seq != wantSeq {
-		t.Errorf("expected Seq %d, got %d", wantSeq, deb.Seq)
-	}
-	if deb.Key != wantKey {
-		t.Errorf("expected Key %q, got %q", wantKey, deb.Key)
+	return loaded
+}
+
+func assertPreviewLoad(t *testing.T, cmd tea.Cmd, wantKey string) {
+	t.Helper()
+	if got := firstPreviewLoad(t, cmd).Key; got != wantKey {
+		t.Errorf("expected Key %q, got %q", wantKey, got)
 	}
 }
 
@@ -43,10 +49,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 1 {
 			t.Errorf("expected 1, got %d", model.SelectedKeyIdx)
 		}
-		if model.PreviewSeq != 1 {
-			t.Errorf("expected PreviewSeq 1, got %d", model.PreviewSeq)
-		}
-		assertPreviewDebounce(t, cmd, 1, "b")
+		assertPreviewLoad(t, cmd, "b")
 	})
 	t.Run("down at bottom", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -70,7 +73,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 1 {
 			t.Errorf("expected 1, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "b")
+		assertPreviewLoad(t, cmd, "b")
 	})
 	t.Run("up at top", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -93,7 +96,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 5 {
 			t.Errorf("expected 5, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, string(rune('a'+5)))
+		assertPreviewLoad(t, cmd, string(rune('a'+5)))
 	})
 	t.Run("pgup clamps at 0", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -104,7 +107,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 0 {
 			t.Errorf("expected 0, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "a")
+		assertPreviewLoad(t, cmd, "a")
 	})
 	t.Run("pgdown", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -114,7 +117,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 10 {
 			t.Errorf("expected 10, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, string(rune('a'+10)))
+		assertPreviewLoad(t, cmd, string(rune('a'+10)))
 	})
 	t.Run("pgdown clamps", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -124,7 +127,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 4 {
 			t.Errorf("expected 4, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "e")
+		assertPreviewLoad(t, cmd, "e")
 	})
 	t.Run("pgdown empty", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -142,7 +145,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 0 {
 			t.Errorf("expected 0, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "a")
+		assertPreviewLoad(t, cmd, "a")
 	})
 	t.Run("home", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -153,7 +156,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 0 {
 			t.Errorf("expected 0, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "a")
+		assertPreviewLoad(t, cmd, "a")
 	})
 	t.Run("home empty no-cmd", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -170,7 +173,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 4 {
 			t.Errorf("expected 4, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "e")
+		assertPreviewLoad(t, cmd, "e")
 	})
 	t.Run("G end", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -180,7 +183,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		if model.SelectedKeyIdx != 4 {
 			t.Errorf("expected 4, got %d", model.SelectedKeyIdx)
 		}
-		assertPreviewDebounce(t, cmd, 1, "e")
+		assertPreviewLoad(t, cmd, "e")
 	})
 	t.Run("end empty", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
@@ -189,25 +192,23 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 			t.Error("expected nil cmd")
 		}
 	})
-	t.Run("rapid j increments PreviewSeq and only latest seq matters", func(t *testing.T) {
+	t.Run("rapid j reuses the prefetch already in flight", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 5)
 		result, cmd1 := m.handleKeysScreen(keyMsg('j'))
 		m = result.(Model)
-		result, cmd2 := m.handleKeysScreen(keyMsg('j'))
-		m = result.(Model)
-		if m.PreviewSeq != 2 {
-			t.Errorf("expected PreviewSeq 2, got %d", m.PreviewSeq)
+		_, cmd2 := m.handleKeysScreen(keyMsg('j'))
+		assertPreviewLoad(t, cmd1, "b")
+		if cmd2 != nil {
+			t.Error("expected no new load while c is already prefetching")
 		}
-		assertPreviewDebounce(t, cmd1, 1, "b")
-		assertPreviewDebounce(t, cmd2, 2, "c")
 	})
 }
 
-func TestDebounceKeyPreview(t *testing.T) {
+func TestSelectKeyPreview(t *testing.T) {
 	t.Run("empty keys returns nil", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		if cmd := m.debounceKeyPreview(); cmd != nil {
+		if cmd := m.selectKeyPreview(); cmd != nil {
 			t.Error("expected nil cmd")
 		}
 	})
@@ -215,18 +216,52 @@ func TestDebounceKeyPreview(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 2)
 		m.SelectedKeyIdx = 5
-		if cmd := m.debounceKeyPreview(); cmd != nil {
+		if cmd := m.selectKeyPreview(); cmd != nil {
 			t.Error("expected nil cmd")
 		}
 	})
-	t.Run("schedules debounce with key", func(t *testing.T) {
+	t.Run("loads selected key and prefetches neighbors once", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		seedKeys(&m, 2)
+		seedKeys(&m, 3)
 		m.SelectedKeyIdx = 1
-		cmd := m.debounceKeyPreview()
-		assertPreviewDebounce(t, cmd, 1, "b")
-		if m.PreviewSeq != 1 {
-			t.Errorf("expected PreviewSeq 1, got %d", m.PreviewSeq)
+		cmd := m.selectKeyPreview()
+		batch, ok := cmd().(tea.BatchMsg)
+		if !ok || len(batch) != 3 {
+			t.Fatalf("expected batch of 3 loads, got %#v", batch)
+		}
+		if again := m.selectKeyPreview(); again != nil {
+			t.Error("expected no duplicate in-flight loads")
+		}
+	})
+	t.Run("cache hit shows preview at once", func(t *testing.T) {
+		m, mock, _ := newTestModel(t)
+		seedKeys(&m, 2)
+		if err := mock.Connect(types.Connection{}); err != nil {
+			t.Fatalf("connect failed: %v", err)
+		}
+		mock.SetKey("a", types.RedisValue{Type: types.KeyTypeString, StringValue: `{"a":1}`}, types.KeyTypeString, 0)
+		loaded := firstPreviewLoad(t, m.selectKeyPreview())
+		if loaded.Rendered == "" {
+			t.Fatal("expected preview rendered off the UI goroutine")
+		}
+		result, _ := m.Update(loaded)
+		m = result.(Model)
+		m.PreviewKey = ""
+		m.selectKeyPreview()
+		if m.PreviewKey != "a" || m.PreviewRendered != loaded.Rendered {
+			t.Errorf("expected cached preview for a, got %q", m.PreviewKey)
+		}
+	})
+	t.Run("full cache resets", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		seedKeys(&m, 1)
+		m.selectKeyPreview()
+		for i := range previewCacheMax {
+			m.previewCache[strconv.Itoa(i)] = cachedPreview{}
+		}
+		result, _ := m.Update(types.KeyPreviewLoadedMsg{Key: "a"})
+		if n := len(result.(Model).previewCache); n != 1 {
+			t.Errorf("expected cache reset to 1 entry, got %d", n)
 		}
 	})
 }
