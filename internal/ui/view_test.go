@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -136,16 +137,45 @@ func TestViewKeysFixedHeight(t *testing.T) {
 	m, _, _ := newTestModel(t)
 	m.Width, m.Height = 150, 30
 	m.Screen = types.ScreenKeys
-	m.Keys = []types.RedisKey{{Key: "foo", Type: types.KeyTypeProtobuf}}
-	m.PreviewKey = "foo"
+	for i := range 100 {
+		m.Keys = append(m.Keys, types.RedisKey{Key: fmt.Sprintf("k%d", i), Type: types.KeyTypeProtobuf})
+	}
+	m.PreviewKey = "k0"
 	m.PreviewValue = types.RedisValue{Type: types.KeyTypeProtobuf, DecodedValue: strings.Repeat(strings.Repeat("x", 300)+"\n", 200)}
+	m.StatusMsg = "Connected"
 	out := m.render()
 	lines := strings.Split(out, "\n")
 	if len(lines) != m.Height {
 		t.Fatalf("render height = %d, want %d", len(lines), m.Height)
 	}
-	if !strings.Contains(out, "r:refresh") {
-		t.Error("help bar missing")
+	last := lines[len(lines)-1]
+	for _, want := range []string{"1-22 of 100", "r:refresh", "Connected"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("bottom line missing %q: %q", want, last)
+		}
+	}
+	if w := lipgloss.Width(last); w != m.Width {
+		t.Errorf("bottom line width = %d, want %d", w, m.Width)
+	}
+}
+
+func TestBottomBarClipsRight(t *testing.T) {
+	got := bottomBar(30, "L", "center", strings.Repeat("r", 50))
+	if lipgloss.Width(got) != 30 || !strings.HasPrefix(got, "L") || !strings.Contains(got, "center") {
+		t.Errorf("bottomBar = %q", got)
+	}
+}
+
+func TestKeysPageInfo(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Height = 30
+	m.Keys = []types.RedisKey{{Key: "a"}}
+	if got := m.keysPageInfo(); got != "" {
+		t.Errorf("all keys visible: got %q", got)
+	}
+	m.KeyCursor = 7
+	if got := m.keysPageInfo(); got != "1-1 of 1 • l:more" {
+		t.Errorf("more pages: got %q", got)
 	}
 }
 

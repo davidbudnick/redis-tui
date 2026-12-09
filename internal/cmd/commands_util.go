@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,27 @@ func clipboardCmd() (string, []string) {
 	}
 }
 
+// isNewerVersion reports whether latest is a higher release than current, ignoring build suffixes.
+func isNewerVersion(latest, current string) bool {
+	l, c := versionParts(latest), versionParts(current)
+	for i := range l {
+		if l[i] != c[i] {
+			return l[i] > c[i]
+		}
+	}
+	return false
+}
+
+// versionParts parses "v1.2.3-4-gabc" into its major, minor, and patch numbers.
+func versionParts(v string) [3]int {
+	var parts [3]int
+	core, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+	for i, s := range strings.SplitN(core, ".", 3) {
+		parts[i], _ = strconv.Atoi(s)
+	}
+	return parts
+}
+
 func (c *Commands) CheckVersion(currentVersion string) tea.Cmd {
 	return func() tea.Msg {
 		if currentVersion == "" || currentVersion == "dev" {
@@ -50,7 +72,7 @@ func (c *Commands) CheckVersion(currentVersion string) tea.Cmd {
 			return types.UpdateAvailableMsg{Err: err}
 		}
 
-		if strings.TrimPrefix(latest, "v") == strings.TrimPrefix(currentVersion, "v") {
+		if !isNewerVersion(latest, currentVersion) {
 			return types.UpdateAvailableMsg{}
 		}
 

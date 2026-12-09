@@ -121,6 +121,9 @@ func (m Model) render() string {
 	status := m.getStatusBar()
 
 	fullContent := content + "\n\n" + status
+	if m.Screen == types.ScreenKeys && m.Width >= 100 {
+		fullContent = content
+	}
 
 	// Only vertically center short modal/dialog screens
 	vPos := lipgloss.Position(lipgloss.Top)
@@ -153,7 +156,7 @@ func (m Model) getStatusBar() string {
 		}
 		return successStyle.Render(m.StatusMsg)
 	}
-	if m.UpdateAvailable != "" {
+	if m.UpdateAvailable != "" && m.Screen == types.ScreenConnections {
 		return errorStyle.Render("Update available: " + m.UpdateAvailable + " — run: " + m.UpdateCmd)
 	}
 	return ""
