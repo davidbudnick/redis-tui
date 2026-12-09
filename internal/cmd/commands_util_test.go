@@ -341,3 +341,22 @@ func TestClipboardCmd(t *testing.T) {
 		}
 	})
 }
+
+func TestIsNewerVersion(t *testing.T) {
+	tests := []struct {
+		latest, current string
+		want            bool
+	}{
+		{"v1.0.52", "v1.0.51", true},
+		{"v1.1.0", "v1.0.99", true},
+		{"v2.0.0", "1.9.9", true},
+		{"v1.0.52", "v1.0.52", false},
+		{"v1.0.52", "v1.0.52-1-gb63b7ff", false},
+		{"v1.0.51", "v1.0.52", false},
+	}
+	for _, tt := range tests {
+		if got := isNewerVersion(tt.latest, tt.current); got != tt.want {
+			t.Errorf("isNewerVersion(%q, %q) = %v, want %v", tt.latest, tt.current, got, tt.want)
+		}
+	}
+}

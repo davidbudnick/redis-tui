@@ -28,14 +28,14 @@ func (m Model) viewKeys() string {
 	// Create border styles
 	leftPanelStyle := lipgloss.NewStyle().
 		Width(leftWidth).
-		Height(m.Height-4).
-		MaxHeight(m.Height-4).
+		Height(m.Height-1).
+		MaxHeight(m.Height-1).
 		Padding(0, 1)
 
 	rightPanelStyle := lipgloss.NewStyle().
 		Width(rightWidth).
-		Height(m.Height-4).
-		MaxHeight(m.Height-4).
+		Height(m.Height-1).
+		MaxHeight(m.Height-1).
 		Padding(0, 1).
 		Border(lipgloss.NormalBorder(), false, false, false, true).
 		BorderForeground(lipgloss.Color("240"))
@@ -46,10 +46,19 @@ func (m Model) viewKeys() string {
 	// Join panels horizontally
 	content := lipgloss.JoinHorizontal(lipgloss.Top, leftPanel, rightPanel)
 
-	// Add help text at the bottom
 	helpText := helpStyle.Render("j/k:nav  enter:view  a:add  d:del  /:filter  r:refresh  l:more  O:logs  i:info  q:back")
 
-	return content + "\n" + helpText
+	return content + "\n " + bottomBar(m.Width-2, dimStyle.Render(m.keysPageInfo()), helpText, m.getStatusBar()) + " "
+}
+
+// bottomBar lays out left, centered, and right-aligned segments on one line, clipping the right one to fit.
+func bottomBar(width int, left, center, right string) string {
+	lw, cw := lipgloss.Width(left), lipgloss.Width(center)
+	lpad := max((width-cw)/2-lw, 1)
+	room := max(width-lw-lpad-cw-1, 0)
+	right = lipgloss.NewStyle().MaxWidth(room).Render(right)
+	rpad := max(width-lw-lpad-cw-lipgloss.Width(right), 0)
+	return left + strings.Repeat(" ", lpad) + center + strings.Repeat(" ", rpad) + right
 }
 
 func (m Model) viewKeysListOnly() string {
@@ -178,6 +187,29 @@ func (m Model) viewKeysListOnly() string {
 	return b.String()
 }
 
+// keysWindow returns the clamped selection and the visible key range for the split view.
+func (m Model) keysWindow() (selectedIdx, startIdx, endIdx int) {
+	maxVisible := max(m.Height-8, 5)
+	selectedIdx = min(max(m.SelectedKeyIdx, 0), max(len(m.Keys)-1, 0))
+	startIdx = max(selectedIdx-maxVisible+1, 0)
+	endIdx = min(startIdx+maxVisible, len(m.Keys))
+	startIdx = max(min(startIdx, endIdx-maxVisible), 0)
+	return selectedIdx, startIdx, endIdx
+}
+
+// keysPageInfo describes the visible key range, or is empty when every key fits.
+func (m Model) keysPageInfo() string {
+	_, startIdx, endIdx := m.keysWindow()
+	if endIdx-startIdx >= len(m.Keys) && m.KeyCursor == 0 {
+		return ""
+	}
+	info := fmt.Sprintf("%d-%d of %d", startIdx+1, endIdx, len(m.Keys))
+	if m.KeyCursor > 0 {
+		info += " • l:more"
+	}
+	return info
+}
+
 func (m Model) buildKeysListPanel(width int) string {
 	var b strings.Builder
 
@@ -198,6 +230,9 @@ func (m Model) buildKeysListPanel(width int) string {
 	b.WriteString(titleStyle.Render(titleText))
 	if m.keyChanges > 0 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("  %d changed · r:refresh", m.keyChanges)))
+	}
+	if m.UpdateAvailable != "" {
+		b.WriteString(dimStyle.Render("  ↑ " + m.UpdateAvailable))
 	}
 	b.WriteString("\n\n")
 
@@ -236,36 +271,7 @@ func (m Model) buildKeysListPanel(width int) string {
 	b.WriteString(dimStyle.Render(strings.Repeat("─", width)))
 	b.WriteString("\n")
 
-	// Calculate visible range
-	maxVisible := m.Height - 12
-	if maxVisible < 5 {
-		maxVisible = 5
-	}
-
-	// Ensure selected index is within bounds
-	selectedIdx := m.SelectedKeyIdx
-	if selectedIdx >= len(m.Keys) {
-		selectedIdx = len(m.Keys) - 1
-	}
-	if selectedIdx < 0 {
-		selectedIdx = 0
-	}
-
-	startIdx := 0
-	if selectedIdx >= maxVisible {
-		startIdx = selectedIdx - maxVisible + 1
-	}
-	endIdx := startIdx + maxVisible
-	if endIdx > len(m.Keys) {
-		endIdx = len(m.Keys)
-		// Adjust startIdx to show more items when at end of list
-		if endIdx-startIdx < maxVisible {
-			startIdx = endIdx - maxVisible
-			if startIdx < 0 {
-				startIdx = 0
-			}
-		}
-	}
+	selectedIdx, startIdx, endIdx := m.keysWindow()
 
 	// Render keys
 	for i := startIdx; i < endIdx; i++ {
@@ -317,15 +323,6 @@ func (m Model) buildKeysListPanel(width int) string {
 			b.WriteString(dimStyle.Render(ttlStr))
 		}
 		b.WriteString("\n")
-	}
-
-	// Show pagination info
-	if len(m.Keys) > maxVisible {
-		b.WriteString("\n")
-		b.WriteString(dimStyle.Render(fmt.Sprintf("%d-%d of %d", startIdx+1, endIdx, len(m.Keys))))
-		if m.KeyCursor > 0 {
-			b.WriteString(dimStyle.Render(" • l:more"))
-		}
 	}
 
 	return b.String()

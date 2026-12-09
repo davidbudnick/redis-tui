@@ -46,9 +46,16 @@ func TestGetStatusBar(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		m.UpdateAvailable = "v2.0.0"
 		m.UpdateCmd = "brew upgrade"
-		out := m.getStatusBar()
-		if !strings.Contains(out, "v2.0.0") {
-			t.Error("expected update version")
+		m.Screen = types.ScreenConnections
+		if out := m.getStatusBar(); !strings.Contains(out, "v2.0.0") {
+			t.Error("expected update version on the connections screen")
+		}
+		m.Screen = types.ScreenKeys
+		if out := m.getStatusBar(); out != "" {
+			t.Errorf("expected no update bar on keys screen, got %q", out)
+		}
+		if out := m.buildKeysListPanel(80); !strings.Contains(out, "↑ v2.0.0") {
+			t.Error("expected compact update tag in keys title")
 		}
 	})
 	t.Run("empty", func(t *testing.T) {

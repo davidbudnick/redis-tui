@@ -86,7 +86,7 @@ func (m Model) buildPreviewPanel(width int) string {
 	}
 
 	// Render value based on type
-	maxLines := m.Height - 20
+	maxLines := m.Height - 17
 	if maxLines < 5 {
 		maxLines = 5
 	}
