@@ -304,6 +304,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.Screen != types.ScreenEditConnection && m.Screen != types.ScreenAddKey &&
 			m.Screen != types.ScreenTTLEditor {
 			m.Screen = types.ScreenHelp
+			m.helpQuery, m.helpCursor = "", 0
 			return m, nil
 		}
 	}

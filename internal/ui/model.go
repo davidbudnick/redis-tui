@@ -42,6 +42,8 @@ type Model struct {
 	StatusMsg         string
 	statusID          int
 	keyChanges        int
+	helpQuery         string
+	helpCursor        int
 	Loading           bool
 	ConfirmType       string
 	ConfirmData       any
