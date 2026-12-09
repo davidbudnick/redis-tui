@@ -159,6 +159,22 @@ func TestViewKeysFixedHeight(t *testing.T) {
 	}
 }
 
+func TestViewKeysCollapsesHelpWhenNarrow(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 110, 30
+	m.Keys = []types.RedisKey{{Key: "a"}}
+	m.KeyCursor = 1
+	m.StatusMsg = "Connected"
+	out := m.viewKeys()
+	last := out[strings.LastIndex(out, "\n")+1:]
+	if !strings.Contains(last, "?:commands") || strings.Contains(last, "enter:view") {
+		t.Errorf("expected collapsed help, got %q", last)
+	}
+	if lipgloss.Width(last) != m.Width {
+		t.Errorf("footer width = %d, want %d", lipgloss.Width(last), m.Width)
+	}
+}
+
 func TestBottomBarClipsRight(t *testing.T) {
 	got := bottomBar(30, "L", "center", strings.Repeat("r", 50))
 	if lipgloss.Width(got) != 30 || !strings.HasPrefix(got, "L") || !strings.Contains(got, "center") {

@@ -78,3 +78,42 @@ func TestExtractStringsLimit(t *testing.T) {
 		t.Errorf("extractStrings = %q", got)
 	}
 }
+
+func TestExtractStringsLengthPrefix(t *testing.T) {
+	uuid := "0a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
+	in := []byte("\x01" + uuid + "\xa5" + uuid + "\x00")
+	got := extractStrings(in, maxDecodeText)
+	if len(got) != 2 || got[0] != uuid || got[1] != uuid {
+		t.Errorf("length prefix leaked into string: %q", got)
+	}
+	if text := groupStrings(got); text != "  "+uuid {
+		t.Errorf("groupStrings did not collapse duplicates: %q", text)
+	}
+}
+
+func TestSummaryPrefersText(t *testing.T) {
+	got, ok := Summary(gz(t, []byte("\x0126042244\x00aa129046-da41-46a8-b388-570618e05aea\x00Crispy noodles.\x00Crispy noodles.\x00")))
+	if !ok || got != "Crispy noodles." {
+		t.Errorf("Summary = %q, %v", got, ok)
+	}
+	got, _ = Summary(gz(t, []byte("\x0126042244\x00https://x.io/a.png\x00")))
+	if got != "26042244 · https://x.io/a.png" {
+		t.Errorf("id-only Summary = %q", got)
+	}
+}
+
+func TestIsID(t *testing.T) {
+	for s, want := range map[string]bool{"26042244": true, "aa129046-da41-46a8": true, "abc": false, "Entree": false} {
+		if IsID(s) != want {
+			t.Errorf("IsID(%q) = %v", s, !want)
+		}
+	}
+}
+
+func TestExtractStringsPrefixedThenASCII(t *testing.T) {
+	in := []byte("\x00\x85abcdSample Valu\xe5\x01")
+	got := extractStrings(in, maxDecodeText)
+	if len(got) != 2 || got[0] != "abcd" || got[1] != "Sample Value" {
+		t.Errorf("extractStrings = %q", got)
+	}
+}

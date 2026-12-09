@@ -179,6 +179,12 @@ func TestColorizeProtobuf(t *testing.T) {
 	if got := colorizeProtobufLine("↑ 3 more"); !strings.Contains(got, "↑") {
 		t.Errorf("hint: %q", got)
 	}
+	if got := colorizeProtobufLine("OrderLineItemDto"); got != keyStyle.Render("OrderLineItemDto") {
+		t.Errorf("object header: %q", got)
+	}
+	if got := colorizeProtobufLine("  45321432-3a48"); got != "  "+dimStyle.Render("45321432-3a48") {
+		t.Errorf("id line: %q", got)
+	}
 	if got := colorizeProtobufLine("12"); got != "12" {
 		t.Errorf("non-field passthrough: %q", got)
 	}

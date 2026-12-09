@@ -46,10 +46,18 @@ func (m Model) viewKeys() string {
 	// Join panels horizontally
 	content := lipgloss.JoinHorizontal(lipgloss.Top, leftPanel, rightPanel)
 
+	pageInfo := dimStyle.Render(m.keysPageInfo())
+	status := m.getStatusBar()
 	helpText := helpStyle.Render("j/k:nav  enter:view  a:add  d:del  /:filter  r:refresh  l:more  O:logs  i:info  q:back")
+	if lipgloss.Width(pageInfo)+lipgloss.Width(helpText)+statusReserve > m.Width-2 {
+		helpText = helpStyle.Render("?:commands")
+	}
 
-	return content + "\n " + bottomBar(m.Width-2, dimStyle.Render(m.keysPageInfo()), helpText, m.getStatusBar()) + " "
+	return content + "\n " + bottomBar(m.Width-2, pageInfo, helpText, status) + " "
 }
+
+// statusReserve keeps room for status messages so the help text never flips between forms.
+const statusReserve = 24
 
 // bottomBar lays out left, centered, and right-aligned segments on one line, clipping the right one to fit.
 func bottomBar(width int, left, center, right string) string {
