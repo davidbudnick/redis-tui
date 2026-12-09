@@ -28,7 +28,7 @@ func TestGzip(t *testing.T) {
 		in           []byte
 		want         string
 	}{
-		{"kryo strings", "gzip+binary", kryo, "  12345678\n\nBookDto\n  Widgets"},
+		{"kryo strings", "gzip+binary", kryo, "12345678\n\nBookDto\n  Widgets"},
 		{"text", "gzip+text", []byte(`{"a":1}`), `{"a":1}`},
 		{"protobuf", "gzip+protobuf", encodeStringField(1, "hello"), `1: "hello"`},
 	}
@@ -62,7 +62,7 @@ func TestGzipTruncatedKeepsPrefix(t *testing.T) {
 }
 
 func TestSummary(t *testing.T) {
-	got, ok := Summary(gz(t, []byte("\x01abc\x00com.example.BookDt\xef\x00Widget\xf3 caf\xc3\xa9")))
+	got, ok := Summary(gz(t, []byte("\x01abc\x00com.example.BookDt\xef\x00Widget\xf3\x85caf\xc3\xa9\x00\xe4\xb3\xa1d")))
 	if !ok || got != "abc · Widgets · café" {
 		t.Errorf("Summary = %q, %v", got, ok)
 	}
@@ -86,7 +86,7 @@ func TestExtractStringsLengthPrefix(t *testing.T) {
 	if len(got) != 2 || got[0] != uuid || got[1] != uuid {
 		t.Errorf("length prefix leaked into string: %q", got)
 	}
-	if text := groupStrings(got); text != "  "+uuid {
+	if text := groupStrings(got); text != uuid {
 		t.Errorf("groupStrings did not collapse duplicates: %q", text)
 	}
 }
@@ -115,5 +115,42 @@ func TestExtractStringsPrefixedThenASCII(t *testing.T) {
 	got := extractStrings(in, maxDecodeText)
 	if len(got) != 2 || got[0] != "abcd" || got[1] != "Sample Value" {
 		t.Errorf("extractStrings = %q", got)
+	}
+}
+
+func TestPrefixedString(t *testing.T) {
+	if n, ok := prefixedString([]byte("abcd\x00"), 4); !ok || n != 4 {
+		t.Errorf("exact run = %d, %v", n, ok)
+	}
+	if n, ok := prefixedString([]byte("abcdOrigina\xec\x01"), 4); !ok || n != 4 {
+		t.Errorf("packed run = %d, %v", n, ok)
+	}
+	if _, ok := prefixedString([]byte("abcdefgh\x01"), 4); ok {
+		t.Error("longer run without a Kryo marker is not a prefixed string")
+	}
+	if _, ok := prefixedString([]byte("ab\x00"), 4); ok {
+		t.Error("short run is not a prefixed string")
+	}
+}
+
+func TestKryoLength(t *testing.T) {
+	for _, tt := range []struct {
+		in      []byte
+		l, size int
+	}{
+		{[]byte{0xa5}, 36, 1},
+		{[]byte{0xe3, 0x04}, 290, 2},
+		{[]byte{0xda, 0x01}, 89, 2},
+		{[]byte{0xc1, 0x81, 0x01}, 8256, 3},
+		{[]byte{0xc1}, 0, 1},
+	} {
+		if l, size := kryoLength(tt.in); l != tt.l || size != tt.size {
+			t.Errorf("kryoLength(% x) = %d, %d; want %d, %d", tt.in, l, size, tt.l, tt.size)
+		}
+	}
+	long := strings.Repeat("x", 100) + " – ok"
+	got := extractStrings(append([]byte{0xea, 0x01}, long+"\x01"...), maxDecodeText)
+	if len(got) != 1 || got[0] != long {
+		t.Errorf("long UTF-8 string = %q", got)
 	}
 }

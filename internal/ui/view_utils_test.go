@@ -116,8 +116,23 @@ func TestGzipValueRendering(t *testing.T) {
 	if got := previewText(buf.String()); got != "Widgets" {
 		t.Errorf("previewText = %q", got)
 	}
-	if got := formatPossibleJSON(buf.String()); !strings.HasPrefix(got, "(gzip+binary,") || !strings.Contains(got, "Widgets") {
+	if got := formatPossibleJSON(buf.String()); !strings.HasPrefix(got, "(gzip+binary,") || !strings.HasSuffix(got, "\nWidgets") {
 		t.Errorf("formatPossibleJSON = %q", got)
+	}
+	detail := buildDetailValueContent(types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": buf.String()}})
+	if !strings.HasPrefix(detail, "◆ f  (gzip+binary,") || !strings.Contains(detail, "\n  Widgets") {
+		t.Errorf("hash detail should put the gzip tag on the field line: %q", detail)
+	}
+	var text bytes.Buffer
+	w = gzip.NewWriter(&text)
+	if _, err := w.Write([]byte(`{"a":1}`)); err != nil {
+		t.Fatalf("gzip write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("gzip close failed: %v", err)
+	}
+	if got := formatPossibleJSON(text.String()); !strings.HasPrefix(got, "(gzip+text,") || !strings.Contains(got, `"a"`) {
+		t.Errorf("gzip text = %q", got)
 	}
 }
 
@@ -182,7 +197,7 @@ func TestColorizeProtobuf(t *testing.T) {
 	if got := colorizeProtobufLine("OrderLineItemDto"); got != keyStyle.Render("OrderLineItemDto") {
 		t.Errorf("object header: %q", got)
 	}
-	if got := colorizeProtobufLine("  45321432-3a48"); got != "  "+dimStyle.Render("45321432-3a48") {
+	if got := colorizeProtobufLine("  45321432-3a48"); got != "  "+idStyle.Render("45321432-3a48") {
 		t.Errorf("id line: %q", got)
 	}
 	if got := colorizeProtobufLine("12"); got != "12" {
@@ -212,13 +227,17 @@ func TestWrapPlainLines(t *testing.T) {
 	if len(got) != 2 || got[0] != "abcdefgh" {
 		t.Errorf("narrow clamp wrap got=%v", got)
 	}
+	got = wrapPlainLines([]string{"  two sausage links – all pork"}, 16)
+	if want := []string{"  two sausage", "  links – all", "  pork"}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("word wrap with indent got=%q", got)
+	}
 }
 
 func TestDetailLayoutHelpers(t *testing.T) {
 	if w := detailBoxWidth(200); w < 50 || w > 194 {
 		t.Errorf("detailBoxWidth(200)=%d", w)
 	}
-	if w := detailContentWidth(40); w != 36 {
+	if w := detailContentWidth(40); w != 34 {
 		t.Errorf("content width=%d", w)
 	}
 	if w := detailContentWidth(10); w != 20 {
@@ -227,8 +246,33 @@ func TestDetailLayoutHelpers(t *testing.T) {
 	if n := detailMaxVisible(10); n != 5 {
 		t.Errorf("min visible=%d", n)
 	}
-	if n := detailMaxVisible(40); n != 24 {
+	if n := detailMaxVisible(40); n != 29 {
 		t.Errorf("visible=%d", n)
+	}
+}
+
+func TestHumanSeconds(t *testing.T) {
+	for s, want := range map[int]string{604434: "6d 23h", 7300: "2h 1m", 250: "4m 10s", 9: "9s"} {
+		if got := humanSeconds(s); got != want {
+			t.Errorf("humanSeconds(%d) = %q, want %q", s, got, want)
+		}
+	}
+}
+
+func TestViewKeyDetailFitsHeight(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 160, 40
+	m.Screen = types.ScreenKeyDetail
+	m.CurrentKey = &types.RedisKey{Key: "k", Type: types.KeyTypeString, TTL: 604434 * time.Second}
+	m.CurrentValue = types.RedisValue{Type: types.KeyTypeString, StringValue: strings.Repeat("line\n", 200)}
+	m.DetailRendered = buildDetailValueContent(m.CurrentValue)
+	m.MemoryUsage = 10342
+	out := m.render()
+	if n := len(strings.Split(out, "\n")); n != m.Height {
+		t.Errorf("render height = %d, want %d", n, m.Height)
+	}
+	if !strings.Contains(out, "6d 23h") || !strings.Contains(out, "10.1 KB") {
+		t.Errorf("meta line missing TTL or memory:\n%s", out)
 	}
 }
 

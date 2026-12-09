@@ -866,3 +866,52 @@ func BenchmarkViewKeyDetailProtobuf(b *testing.B) {
 		_ = m.viewKeyDetail()
 	}
 }
+
+func TestViewKeyDetailProtobufMetaInHeader(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 160, 40
+	m.Screen = types.ScreenKeyDetail
+	m.CurrentKey = &types.RedisKey{Key: "k", Type: types.KeyTypeProtobuf}
+	m.CurrentValue = types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: "gzip+binary", DecodedValue: "10001234\n\nBookDto\n  a", RawSize: 1024, DecodedSize: 4096}
+	m.DetailRendered = buildDetailValueContent(m.CurrentValue)
+	lines := strings.Split(m.viewKeyDetail(), "\n")
+	if !strings.Contains(lines[3], "gzip+binary 1.0 KB → 4.0 KB") || !strings.Contains(lines[2], "protobuf") || !strings.Contains(lines[3], "10001234") {
+		t.Errorf("meta line should carry the format on the right: %q", lines[3])
+	}
+	if strings.Contains(m.DetailRendered, "Format:") || !strings.HasPrefix(m.DetailRendered, "BookDto") {
+		t.Errorf("value box should hold only the decoded body: %q", m.DetailRendered)
+	}
+}
+
+func TestProtobufMeta(t *testing.T) {
+	for _, tt := range []struct {
+		v    types.RedisValue
+		want string
+	}{
+		{types.RedisValue{}, "protobuf"},
+		{types.RedisValue{RawSize: 20, DecodedSize: 20}, "protobuf 20 B"},
+		{types.RedisValue{DecodedFormat: "s2+protobuf", RawSize: 100, DecodedSize: 400}, "s2+protobuf 100 B → 400 B"},
+	} {
+		if got := protobufMeta(tt.v); got != tt.want {
+			t.Errorf("protobufMeta(%+v) = %q, want %q", tt.v, got, tt.want)
+		}
+	}
+}
+
+func TestSplitRootValues(t *testing.T) {
+	for _, tt := range []struct {
+		in, rest string
+		root     []string
+	}{
+		{"10001234\n\nBookDto\n  a", "BookDto\n  a", []string{"10001234"}},
+		{"BookDto\n  a\n\nItemDto\n  b", "BookDto\n  a\n\nItemDto\n  b", nil},
+		{"  a\n\nb", "  a\n\nb", nil},
+		{"a\nb\nc\nd\n\nX", "a\nb\nc\nd\n\nX", nil},
+		{"plain", "plain", nil},
+	} {
+		root, rest := splitRootValues(tt.in)
+		if rest != tt.rest || strings.Join(root, ",") != strings.Join(tt.root, ",") {
+			t.Errorf("splitRootValues(%q) = %q, %q", tt.in, root, rest)
+		}
+	}
+}
