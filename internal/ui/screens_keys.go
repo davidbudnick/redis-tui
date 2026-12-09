@@ -18,8 +18,8 @@ func createVimEditor(content string, width, height int, fileName string) *editor
 }
 
 const (
-	previewPrefetch   = 3
-	previewCacheBytes = 8 << 20
+	previewPrefetch   = 1
+	previewCacheBytes = 4 << 20
 )
 
 // cachedPreview is a fetched key preview with its pre-rendered body.

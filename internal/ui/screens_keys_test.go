@@ -199,9 +199,7 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 		m = result.(Model)
 		_, cmd2 := m.handleKeysScreen(keyMsg('j'))
 		assertPreviewLoad(t, cmd1, "b")
-		if cmd2 != nil {
-			t.Error("expected no new load while c is already prefetching")
-		}
+		assertPreviewLoad(t, cmd2, "d")
 	})
 }
 
