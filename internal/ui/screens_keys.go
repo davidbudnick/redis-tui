@@ -161,7 +161,7 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.Cmds.GetPubSubChannels("*")
 	case "L":
 		m.Loading = true
-		return m, m.Cmds.GetSlowLog(20)
+		return m, m.Cmds.GetSlowLog(slowLogFetch)
 	case "E":
 		m.Inputs.LuaScriptInput.SetValue("")
 		m.Inputs.LuaScriptInput.Focus()

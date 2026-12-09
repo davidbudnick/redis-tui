@@ -52,6 +52,7 @@ func (m Model) handleSlowLogLoadedMsg(msg types.SlowLogLoadedMsg) (tea.Model, te
 		m.StatusMsg = "Error: " + msg.Err.Error()
 	} else {
 		m.SlowLogEntries = msg.Entries
+		m.slowLogCursor = min(m.slowLogCursor, max(len(msg.Entries)-1, 0))
 		m.Screen = types.ScreenSlowLog
 	}
 	return m, nil

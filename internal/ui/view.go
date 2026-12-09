@@ -106,7 +106,17 @@ func (m Model) getScreenView() string {
 func (m Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
+	if m.Screen == types.ScreenSlowLog {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
+}
+
+// fullScreenLists are the screens drawn edge to edge by listScreen, without the status bar.
+var fullScreenLists = map[types.Screen]bool{
+	types.ScreenSlowLog: true, types.ScreenLogs: true, types.ScreenFavorites: true, types.ScreenRecentKeys: true,
+	types.ScreenClientList: true, types.ScreenClusterInfo: true, types.ScreenValueHistory: true, types.ScreenKeyspaceEvents: true,
+	types.ScreenExpiringKeys: true, types.ScreenPubSubChannels: true, types.ScreenRedisConfig: true,
 }
 
 func (m Model) render() string {
@@ -121,7 +131,7 @@ func (m Model) render() string {
 	status := m.getStatusBar()
 
 	fullContent := content + "\n\n" + status
-	if m.Screen == types.ScreenKeys && m.Width >= 100 {
+	if (m.Screen == types.ScreenKeys && m.Width >= 100) || fullScreenLists[m.Screen] {
 		fullContent = content
 	}
 

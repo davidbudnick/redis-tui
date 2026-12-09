@@ -737,6 +737,117 @@ func TestViewSlowLog(t *testing.T) {
 		}
 		assertNonEmpty(t, "entries", m.viewSlowLog())
 	})
+	t.Run("one line per entry, capped", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		m.Width, m.Height = 100, 10
+		for i := range 8 {
+			m.SlowLogEntries = append(m.SlowLogEntries, types.SlowLogEntry{ID: int64(59 - i), Duration: 11562 * time.Microsecond, Command: "GET " + strings.Repeat("k", 200) + "\x01"})
+		}
+		out := m.viewSlowLog()
+		if !strings.Contains(out, "▶ #59") || !strings.Contains(out, "11.562ms") || !strings.Contains(out, "1 of 8") || strings.Contains(out, "#54") || strings.Contains(out, "\x01") {
+			t.Errorf("unexpected slow log view:\n%s", out)
+		}
+		for line := range strings.SplitSeq(out, "\n") {
+			if lipgloss.Width(line) > 100 {
+				t.Errorf("line wider than screen: %q", line)
+			}
+		}
+		m.slowLogCursor = 7
+		if out := m.viewSlowLog(); !strings.Contains(out, "▶ #52") || strings.Contains(out, "#59") {
+			t.Errorf("selection should scroll the window:\n%s", out)
+		}
+	})
+	t.Run("entry detail", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		m.Width, m.Height = 100, 30
+		m.SlowLogEntries = []types.SlowLogEntry{{ID: 7, Duration: time.Second, Args: []string{"set", "shelf:1", strings.Repeat("k", 150), "\x1f\x8b\x08... (900 more bytes)"}, ClientAddr: "10.0.0.1:5000", ClientName: "worker"}}
+		m.slowLogDetail = true
+		out := m.viewSlowLog()
+		for _, want := range []string{"Slow Log #7", "10.0.0.1:5000", "worker", "SET", "shelf:1", "‹gzip 903 B›"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("entry view missing %q:\n%s", want, out)
+			}
+		}
+		if strings.Count(out, "k") < 150 {
+			t.Errorf("long argument should wrap, not cut:\n%s", out)
+		}
+		m.SlowLogEntries[0].ClientAddr, m.SlowLogEntries[0].ClientName = "", ""
+		m.Height = 7
+		if out := m.viewSlowLog(); strings.Contains(out, "worker") || !strings.Contains(out, "more lines") {
+			t.Errorf("client info should be omitted and the command cut:\n%s", out)
+		}
+		m.Height = 30
+		m.SlowLogEntries[0].Args = []string{"ping"}
+		if out := m.viewSlowLog(); !strings.Contains(out, "PING") {
+			t.Errorf("single-word command:\n%s", out)
+		}
+		m.SlowLogEntries[0].Args = nil
+		if out := m.viewSlowLog(); !strings.Contains(out, "Slow Log #7") {
+			t.Errorf("empty command:\n%s", out)
+		}
+	})
+}
+
+func TestSlowLogArg(t *testing.T) {
+	tests := []struct {
+		in, want string
+		kind     slowArgKind
+	}{
+		{"plain", "plain", slowArgText},
+		{"... (12 more arguments)", "(12 more arguments)", slowArgNote},
+		{"abc... (10 more bytes)", "abc… (+10 B)", slowArgText},
+		{"\x1f\x8b\x08\x00... (1000 more bytes)", "‹gzip 1004 B›", slowArgBinary},
+		{"\x00\x01", "‹binary 2 B›", slowArgBinary},
+		{"x... (oops more bytes)", "x... (oops more bytes)", slowArgText},
+	}
+	for _, tt := range tests {
+		if got, kind := slowLogArg(tt.in); got != tt.want || kind != tt.kind {
+			t.Errorf("slowLogArg(%q) = %q,%v want %q,%v", tt.in, got, kind, tt.want, tt.kind)
+		}
+	}
+	if slowLogArgStyle("9b2e4f61-3c7a-4d58-8e19-a4f0c6b2d371", slowArgText).Render("x") != idStyle.Render("x") {
+		t.Error("IDs should use idStyle")
+	}
+	cmds := []struct {
+		args  []string
+		width int
+		want  string
+	}{
+		{nil, 40, ""},
+		{[]string{"ping"}, 40, "PING"},
+		{[]string{"get", "user:1"}, 40, "GET user:1"},
+		{[]string{"set", "\x00\x01", "v"}, 40, "SET ‹binary 2 B›  +1 args"},
+		{[]string{"hset", "shelf:1", "a", "1", "b", "... (40 more arguments)"}, 40, "HSET shelf:1  +43 args"},
+		{[]string{"del", "library:v1:shelf:9b2e4f61-3c7a-4d58", "x"}, 24, "DEL library:v1…  +1 args"},
+	}
+	for _, c := range cmds {
+		plain, styled := slowLogCommand(c.args, c.width)
+		if plain != c.want || lipgloss.Width(styled) != lipgloss.Width(plain) {
+			t.Errorf("slowLogCommand(%q) = %q (%d wide styled)", c.args, plain, lipgloss.Width(styled))
+		}
+	}
+	if slowLogVerbStyle("GET").Render("x") == slowLogVerbStyle("DEL").Render("x") || slowLogVerbStyle("HSET").Render("x") == slowLogVerbStyle("EVAL").Render("x") {
+		t.Error("reads, writes, deletes and others should differ in color")
+	}
+	pairs := strings.Join(slowLogBody([]string{"hset", "k", "genres", "\x1f\x8b", "book:9b2e4f61-3c7a-4d58-8e19-a4f0c6b2d371", strings.Repeat("v", 90), "tail", "... (9 more arguments)"}, 80), "\n")
+	for _, want := range []string{"genres", "→", "‹gzip 2 B›", "book:9b2e4f61", "(9 more arguments)", "tail"} {
+		if !strings.Contains(pairs, want) {
+			t.Errorf("pairs missing %q:\n%s", want, pairs)
+		}
+	}
+	if strings.Count(pairs, "v") < 90 {
+		t.Errorf("long value should wrap:\n%s", pairs)
+	}
+	odd := slowLogBody([]string{"mset", "a", "1", "b"}, 80)
+	if len(odd) != 2 || !strings.Contains(odd[0], "1") || !strings.Contains(odd[1], "b") {
+		t.Errorf("mset pairs:\n%s", odd)
+	}
+	if note := strings.Join(slowLogBody([]string{"hset", "k", "... (3 more arguments)"}, 80), "\n"); !strings.Contains(note, "(3 more arguments)") {
+		t.Errorf("note as field:\n%s", note)
+	}
+	if got := slowLogArgs(types.SlowLogEntry{Command: "GET a"}); len(got) != 2 || got[1] != "a" {
+		t.Errorf("slowLogArgs fallback = %q", got)
+	}
 }
 
 func TestViewLuaScript(t *testing.T) {

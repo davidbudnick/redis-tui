@@ -138,13 +138,39 @@ func (m Model) handleImportScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// slowLogFetch is how many slow log entries the slow log screen loads.
+const slowLogFetch = 128
+
+// handleSlowLogScreen moves the slow log selection, opens an entry, refreshes, or exits.
 func (m Model) handleSlowLogScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.slowLogDetail {
+		if k := msg.String(); k == "esc" || k == "enter" || k == "q" {
+			m.slowLogDetail = false
+		}
+		return m, nil
+	}
+	last := max(len(m.SlowLogEntries)-1, 0)
+	page := slowLogVisible(m.Height)
 	switch msg.String() {
-	case "esc", "enter":
+	case "esc", "q":
 		m.Screen = types.ScreenKeys
+	case "enter":
+		m.slowLogDetail = len(m.SlowLogEntries) > 0
+	case "up", "k":
+		m.slowLogCursor = max(m.slowLogCursor-1, 0)
+	case "down", "j":
+		m.slowLogCursor = min(m.slowLogCursor+1, last)
+	case "pgup":
+		m.slowLogCursor = max(m.slowLogCursor-page, 0)
+	case "pgdown":
+		m.slowLogCursor = min(m.slowLogCursor+page, last)
+	case "home", "g":
+		m.slowLogCursor = 0
+	case "end", "G":
+		m.slowLogCursor = last
 	case "r":
 		m.Loading = true
-		return m, m.Cmds.GetSlowLog(20)
+		return m, m.Cmds.GetSlowLog(slowLogFetch)
 	}
 	return m, nil
 }
@@ -332,6 +358,34 @@ func (m Model) handleLiveMetricsScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	case "q", "esc":
 		m.LiveMetricsActive = false
 		m.Screen = types.ScreenKeys
+	}
+	return m, nil
+}
+
+// handleSlowLogMouse selects and opens a clicked slow log row, closes an open entry, or scrolls with the wheel.
+func (m Model) handleSlowLogMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
+	last := max(len(m.SlowLogEntries)-1, 0)
+	switch msg := msg.(type) {
+	case tea.MouseClickMsg:
+		if msg.Button != tea.MouseLeft {
+			return m, nil
+		}
+		if m.slowLogDetail {
+			m.slowLogDetail = false
+			return m, nil
+		}
+		_, start, end := windowRange(m.slowLogCursor, len(m.SlowLogEntries), slowLogVisible(m.Height))
+		if row := start + msg.Y - slowLogTop; msg.Y >= slowLogTop && row < end {
+			m.slowLogCursor = row
+			m.slowLogDetail = true
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.slowLogCursor = max(m.slowLogCursor-1, 0)
+		case tea.MouseWheelDown:
+			m.slowLogCursor = min(m.slowLogCursor+1, last)
+		}
 	}
 	return m, nil
 }

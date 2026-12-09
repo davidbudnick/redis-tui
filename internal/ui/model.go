@@ -68,6 +68,8 @@ type Model struct {
 	PubSubChannels     []types.PubSubChannel
 	SelectedChannelIdx int
 	SlowLogEntries     []types.SlowLogEntry
+	slowLogCursor      int
+	slowLogDetail      bool
 	MemoryUsage        int64
 	SelectedItemIdx    int
 	SortBy             string

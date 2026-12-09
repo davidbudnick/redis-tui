@@ -95,9 +95,13 @@ func TestHandleFlushDBMsg(t *testing.T) {
 func TestHandleSlowLogLoadedMsg(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
+		m.slowLogCursor = 5
 		msg := types.SlowLogLoadedMsg{Entries: []types.SlowLogEntry{{ID: 1}}}
 		result, _ := m.handleSlowLogLoadedMsg(msg)
 		model := result.(Model)
+		if model.slowLogCursor != 0 {
+			t.Errorf("cursor not clamped: %d", model.slowLogCursor)
+		}
 		if len(model.SlowLogEntries) != 1 {
 			t.Errorf("expected 1 entry, got %d", len(model.SlowLogEntries))
 		}
