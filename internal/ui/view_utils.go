@@ -654,7 +654,7 @@ func (m Model) listScreen(v listView) string {
 	n := len(v.rows)
 	if n == 0 {
 		lines = append(lines, dimStyle.Render(v.empty))
-		return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render(v.help), ""))
+		return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render(v.help), m.getStatusBar()))
 	}
 	lines = append(lines, headerStyle.Render("  "+v.header), dimStyle.Render(strings.Repeat("─", width)))
 	sel := v.sel
@@ -677,7 +677,7 @@ func (m Model) listScreen(v listView) string {
 	if v.tail {
 		pos = fmt.Sprintf("%d-%d of %d", start+1, end, n)
 	}
-	return m.fullScreen(lines, bottomBar(width, dimStyle.Render(pos), helpStyle.Render(v.help), ""))
+	return m.fullScreen(lines, bottomBar(width, dimStyle.Render(pos), helpStyle.Render(v.help), m.getStatusBar()))
 }
 
 func (m Model) renderModal(content string) string {

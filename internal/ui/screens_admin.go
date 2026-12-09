@@ -144,8 +144,21 @@ const slowLogFetch = 128
 // handleSlowLogScreen moves the slow log selection, opens an entry, refreshes, or exits.
 func (m Model) handleSlowLogScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.slowLogDetail {
-		if k := msg.String(); k == "esc" || k == "enter" || k == "q" {
-			m.slowLogDetail = false
+		switch k := msg.String(); k {
+		case "esc", "enter", "q":
+			m.slowLogDetail, m.slowLogDetailScroll = false, 0
+		case "up", "k":
+			m = m.scrollSlowLogDetail(-1)
+		case "down", "j":
+			m = m.scrollSlowLogDetail(1)
+		case "pgup", "ctrl+u":
+			m = m.scrollSlowLogDetail(-m.slowLogDetailRoom())
+		case "pgdown", "ctrl+d":
+			m = m.scrollSlowLogDetail(m.slowLogDetailRoom())
+		case "home", "g":
+			m.slowLogDetailScroll = 0
+		case "end", "G":
+			m = m.scrollSlowLogDetail(1 << 30)
 		}
 		return m, nil
 	}
@@ -371,7 +384,7 @@ func (m Model) handleSlowLogMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.slowLogDetail {
-			m.slowLogDetail = false
+			m.slowLogDetail, m.slowLogDetailScroll = false, 0
 			return m, nil
 		}
 		_, start, end := windowRange(m.slowLogCursor, len(m.SlowLogEntries), slowLogVisible(m.Height))
@@ -380,6 +393,15 @@ func (m Model) handleSlowLogMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.slowLogDetail = true
 		}
 	case tea.MouseWheelMsg:
+		if m.slowLogDetail {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m = m.scrollSlowLogDetail(-1)
+			case tea.MouseWheelDown:
+				m = m.scrollSlowLogDetail(1)
+			}
+			return m, nil
+		}
 		switch msg.Button {
 		case tea.MouseWheelUp:
 			m.slowLogCursor = max(m.slowLogCursor-1, 0)
@@ -388,4 +410,19 @@ func (m Model) handleSlowLogMouse(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// slowLogDetailRoom is how many body rows the slow log entry detail shows.
+func (m Model) slowLogDetailRoom() int {
+	return max(m.Height-4, 1)
+}
+
+// scrollSlowLogDetail moves the slow log entry detail by delta lines, clamped to the entry body.
+func (m Model) scrollSlowLogDetail(delta int) Model {
+	if m.slowLogCursor >= len(m.SlowLogEntries) {
+		return m
+	}
+	body := slowLogEntryBody(m.SlowLogEntries[m.slowLogCursor], m.Width-2)
+	_, _, _, m.slowLogDetailScroll = scrollValueLines(body, m.slowLogDetailScroll+delta, m.slowLogDetailRoom())
+	return m
 }

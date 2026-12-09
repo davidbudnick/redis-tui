@@ -626,3 +626,66 @@ func TestHandleSlowLogMouse(t *testing.T) {
 		t.Error("slow log should capture the mouse")
 	}
 }
+
+func TestSlowLogDetailScroll(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Screen = types.ScreenSlowLog
+	m.Width, m.Height = 60, 15
+	args := []string{"HSET", "shelf:1"}
+	for i := range 40 {
+		args = append(args, "field"+string(rune('a'+i%26)), "value")
+	}
+	m.SlowLogEntries = []types.SlowLogEntry{{ID: 1, Args: args}}
+	m.slowLogDetail = true
+	press := func(msg tea.KeyPressMsg) {
+		res, _ := m.handleSlowLogScreen(msg)
+		m = res.(Model)
+	}
+	if out := m.viewSlowLog(); !strings.Contains(out, "more lines below") || strings.Contains(out, "more lines above") {
+		t.Fatalf("long entry should start at the top with a below hint:\n%s", out)
+	}
+	press(keyMsg('j'))
+	if m.slowLogDetailScroll != 1 {
+		t.Fatalf("j scroll = %d, want 1", m.slowLogDetailScroll)
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if m.slowLogDetailScroll != 1+m.slowLogDetailRoom() {
+		t.Fatalf("pgdown scroll = %d", m.slowLogDetailScroll)
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyEnd})
+	end := m.slowLogDetailScroll
+	press(keyMsg('j'))
+	if m.slowLogDetailScroll != end {
+		t.Fatalf("scroll past end moved: %d -> %d", end, m.slowLogDetailScroll)
+	}
+	if out := m.viewSlowLog(); !strings.Contains(out, "more lines above") || strings.Contains(out, "more lines below") {
+		t.Fatalf("end should show the tail of the entry:\n%s", out)
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyPgUp})
+	press(keyMsg('k'))
+	press(tea.KeyPressMsg{Code: tea.KeyHome})
+	if m.slowLogDetailScroll != 0 {
+		t.Fatalf("home scroll = %d, want 0", m.slowLogDetailScroll)
+	}
+	res, _ := m.handleSlowLogMouse(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	m = res.(Model)
+	if m.slowLogDetailScroll != 1 || m.slowLogCursor != 0 {
+		t.Fatalf("wheel in detail: scroll=%d cursor=%d", m.slowLogDetailScroll, m.slowLogCursor)
+	}
+	res, _ = m.handleSlowLogMouse(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	m = res.(Model)
+	res, _ = m.handleSlowLogMouse(tea.MouseWheelMsg{Button: tea.MouseWheelLeft})
+	m = res.(Model)
+	if m.slowLogDetailScroll != 0 {
+		t.Fatalf("wheel up in detail: scroll=%d", m.slowLogDetailScroll)
+	}
+	press(keyMsg('j'))
+	press(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.slowLogDetail || m.slowLogDetailScroll != 0 {
+		t.Fatalf("esc should close and reset: detail=%v scroll=%d", m.slowLogDetail, m.slowLogDetailScroll)
+	}
+	m.slowLogDetail, m.slowLogCursor = true, 5
+	if m = m.scrollSlowLogDetail(3); m.slowLogDetailScroll != 0 {
+		t.Fatalf("scroll with no entry = %d", m.slowLogDetailScroll)
+	}
+}

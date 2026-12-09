@@ -139,7 +139,10 @@ func (m Model) viewRedisConfig() string {
 	}
 	if m.EditingConfigParam != "" && m.SelectedConfigIdx < len(rows) {
 		rows[m.SelectedConfigIdx].plain = cell(m.RedisConfigParams[m.SelectedConfigIdx].Name, 32) + "  "
-		v.edit, v.help = m.Inputs.ConfigEditInput.View(), "enter:save  esc:cancel"
+		edit := m.Inputs.ConfigEditInput
+		edit.SetWidth(max(w-36, 1))
+		edit.SetValue(edit.Value())
+		v.edit, v.help = edit.View(), "enter:save  esc:cancel"
 	}
 	return m.listScreen(v)
 }
@@ -206,12 +209,26 @@ func (m Model) viewSlowLogEntry(e types.SlowLogEntry) string {
 	if e.ClientName != "" {
 		meta = append(meta, e.ClientName)
 	}
-	args := slowLogArgs(e)
 	lines := []string{
 		bottomBar(width, keyNameStyle.Render(fmt.Sprintf("Slow Log #%d", e.ID)), "", dimStyle.Render(fmt.Sprintf("%d of %d", m.slowLogCursor+1, len(m.SlowLogEntries)))),
 		dimStyle.Render(strings.Join(meta, "  ·  ")),
 		dimStyle.Render(strings.Repeat("─", width)),
 	}
+	body := slowLogEntryBody(e, width)
+	visible, topHint, bottomHint, _ := scrollValueLines(body, m.slowLogDetailScroll, max(m.Height-len(lines)-1, 1))
+	if topHint != "" {
+		lines = append(lines, topHint)
+	}
+	lines = append(lines, visible...)
+	if bottomHint != "" {
+		lines = append(lines, bottomHint)
+	}
+	return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render("j/k:scroll  enter/esc/click:back"), m.getStatusBar()))
+}
+
+// slowLogEntryBody lays out one slow log entry's command and arguments for the entry detail view.
+func slowLogEntryBody(e types.SlowLogEntry, width int) []string {
+	args := slowLogArgs(e)
 	var body []string
 	if len(args) > 0 {
 		verb := strings.ToUpper(args[0])
@@ -222,11 +239,7 @@ func (m Model) viewSlowLogEntry(e types.SlowLogEntry) string {
 		}
 		body = append(append(body, head, ""), slowLogBody(args, width)...)
 	}
-	if room := m.Height - len(lines) - 2; len(body) > room {
-		body = append(body[:max(room-1, 0)], dimStyle.Render(fmt.Sprintf("… %d more lines", len(body)-max(room-1, 0))))
-	}
-	lines = append(lines, body...)
-	return m.fullScreen(lines, bottomBar(width, "", helpStyle.Render("enter/esc/click:back"), ""))
+	return body
 }
 
 // slowLogArgs returns an entry's arguments, splitting the joined command when Redis gave none.

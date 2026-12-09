@@ -73,7 +73,7 @@ func TestSummary(t *testing.T) {
 }
 
 func TestExtractStringsLimit(t *testing.T) {
-	got := extractStrings([]byte("aaaa\x00bbbb\x00cccc"), 4)
+	got, _ := extractStrings([]byte("aaaa\x00bbbb\x00cccc"), 4)
 	if len(got) != 1 || got[0] != "aaaa" {
 		t.Errorf("extractStrings = %q", got)
 	}
@@ -82,7 +82,7 @@ func TestExtractStringsLimit(t *testing.T) {
 func TestExtractStringsLengthPrefix(t *testing.T) {
 	uuid := "0a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
 	in := []byte("\x01" + uuid + "\xa5" + uuid + "\x00")
-	got := extractStrings(in, maxDecodeText)
+	got, _ := extractStrings(in, maxDecodeText)
 	if len(got) != 2 || got[0] != uuid || got[1] != uuid {
 		t.Errorf("length prefix leaked into string: %q", got)
 	}
@@ -112,7 +112,7 @@ func TestIsID(t *testing.T) {
 
 func TestExtractStringsPrefixedThenASCII(t *testing.T) {
 	in := []byte("\x00\x85abcdSample Valu\xe5\x01")
-	got := extractStrings(in, maxDecodeText)
+	got, _ := extractStrings(in, maxDecodeText)
 	if len(got) != 2 || got[0] != "abcd" || got[1] != "Sample Value" {
 		t.Errorf("extractStrings = %q", got)
 	}
@@ -149,8 +149,45 @@ func TestKryoLength(t *testing.T) {
 		}
 	}
 	long := strings.Repeat("x", 100) + " – ok"
-	got := extractStrings(append([]byte{0xea, 0x01}, long+"\x01"...), maxDecodeText)
+	got, _ := extractStrings(append([]byte{0xea, 0x01}, long+"\x01"...), maxDecodeText)
 	if len(got) != 1 || got[0] != long {
 		t.Errorf("long UTF-8 string = %q", got)
+	}
+}
+
+func TestGzipPrintableTextBeforeProtobuf(t *testing.T) {
+	res, ok := Gzip(gz(t, []byte("10.0.1.10")))
+	if !ok || res.Format != "gzip+text" || res.Text != "10.0.1.10" {
+		t.Errorf("Gzip = %+v, %v; want gzip+text 10.0.1.10", res, ok)
+	}
+}
+
+func TestGzipDecodeLimitMarksTruncated(t *testing.T) {
+	res, ok := Gzip(gz(t, bytes.Repeat([]byte("x"), maxGzipBytes+10)))
+	if !ok || !strings.HasSuffix(res.Text, truncatedMarker) || len(res.Text) > maxGzipBytes+len(truncatedMarker)+1 {
+		t.Errorf("Gzip over inflate limit: ok=%v len=%d suffix=%q", ok, len(res.Text), res.Text[max(len(res.Text)-20, 0):])
+	}
+	res, ok = Gzip(gz(t, []byte(strings.Repeat("word ", maxDecodeText/5+100))))
+	if !ok || res.Format != "gzip+text" || !strings.HasSuffix(res.Text, truncatedMarker) || len(res.Text) != maxDecodeText+len(truncatedMarker)+1 {
+		t.Errorf("Gzip long text: ok=%v format=%s len=%d", ok, res.Format, len(res.Text))
+	}
+	res, ok = Gzip(gz(t, []byte("short text")))
+	if !ok || strings.Contains(res.Text, truncatedMarker) {
+		t.Errorf("Gzip short text marked truncated: %q", res.Text)
+	}
+}
+
+func TestExtractStringsCapsLongRun(t *testing.T) {
+	got, cut := extractStrings(append([]byte{0x00}, bytes.Repeat([]byte("a"), 1000)...), 10)
+	if !cut || len(got) != 1 || len(got[0]) != 10 {
+		t.Errorf("extractStrings long run = %q, cut=%v", got, cut)
+	}
+	got, cut = extractStrings([]byte("\x00\x8b"+"abcdefghij"+"\x00"), 4)
+	if !cut || strings.Join(got, "") != "abcd" {
+		t.Errorf("extractStrings prefixed long run = %q, cut=%v", got, cut)
+	}
+	got, cut = extractStrings([]byte("abc\x00def"), 100)
+	if cut || len(got) != 2 {
+		t.Errorf("extractStrings short = %q, cut=%v", got, cut)
 	}
 }

@@ -12,32 +12,43 @@ const (
 	maxGzipBytes    = 4 << 20
 	maxSummaryBytes = 4 << 10
 	minStringRun    = 3
+	// truncatedMarker flags decoded output that a decode limit cut short.
+	truncatedMarker = "… truncated"
 )
 
-// Gzip inflates a gzip value and renders it as protobuf, text, or the readable strings inside it.
+// Gzip inflates a gzip value and renders it as text, protobuf, or the readable strings inside it.
 func Gzip(raw []byte) (Result, bool) {
-	inflated, ok := gunzip(raw, maxGzipBytes)
+	inflated, ok, truncated := gunzip(raw, maxGzipBytes)
 	if !ok {
 		return Result{}, false
 	}
 	res := Result{RawSize: len(raw), DecodedSize: len(inflated)}
 	switch {
+	case isPrintableUTF8(inflated):
+		res.Format = "gzip+text"
+		text := inflated
+		if len(text) > maxDecodeText {
+			text, truncated = text[:maxDecodeText], true
+		}
+		res.Text = string(text)
 	case isValidProtobuf(inflated):
 		res.Format = "gzip+protobuf"
 		res.Text, _ = formatProtobuf(inflated)
-	case isPrintableUTF8(inflated):
-		res.Format = "gzip+text"
-		res.Text = string(inflated[:min(len(inflated), maxDecodeText)])
 	default:
 		res.Format = "gzip+binary"
-		res.Text = groupStrings(extractStrings(inflated, maxDecodeText))
+		parts, cut := extractStrings(inflated, maxDecodeText)
+		res.Text = groupStrings(parts)
+		truncated = truncated || cut
+	}
+	if truncated && !strings.HasSuffix(res.Text, truncatedMarker) {
+		res.Text = strings.TrimRight(res.Text, "\n") + "\n" + truncatedMarker
 	}
 	return res, true
 }
 
 // Summary returns a one-line readable form of a gzip value.
 func Summary(raw []byte) (string, bool) {
-	inflated, ok := gunzip(raw, maxSummaryBytes)
+	inflated, ok, _ := gunzip(raw, maxSummaryBytes)
 	if !ok {
 		return "", false
 	}
@@ -46,7 +57,8 @@ func Summary(raw []byte) (string, bool) {
 	}
 	var text, ids []string
 	seen := map[string]bool{}
-	for _, p := range extractStrings(inflated, maxSummaryBytes) {
+	parts, _ := extractStrings(inflated, maxSummaryBytes)
+	for _, p := range parts {
 		switch {
 		case seen[p], isClassName(p):
 		case IsID(p), strings.Contains(p, "://"):
@@ -67,18 +79,21 @@ func isGzip(raw []byte) bool {
 	return len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b
 }
 
-// gunzip inflates up to limit bytes, keeping partial output from a truncated stream.
-func gunzip(raw []byte, limit int64) ([]byte, bool) {
+// gunzip inflates up to limit bytes, keeping partial output from a truncated stream and reporting the cut.
+func gunzip(raw []byte, limit int64) ([]byte, bool, bool) {
 	if !isGzip(raw) {
-		return nil, false
+		return nil, false, false
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
-	// A preview fetch may cut the stream short; the bytes read so far are still useful.
-	out, _ := io.ReadAll(io.LimitReader(zr, limit))
-	return out, len(out) > 0
+	out, err := io.ReadAll(io.LimitReader(zr, limit+1))
+	truncated := err != nil
+	if int64(len(out)) > limit {
+		out, truncated = out[:limit], true
+	}
+	return out, len(out) > 0, truncated
 }
 
 // groupStrings renders each serialized object as its short class name followed by its indented values.
@@ -110,11 +125,12 @@ func isClassName(s string) bool {
 	return strings.Count(s, ".") >= 2 && !strings.ContainsAny(s, " /:")
 }
 
-// extractStrings returns printable runs, keeping UTF-8 and undoing Kryo's high-bit end-of-string marker.
-func extractStrings(b []byte, limit int) []string {
+// extractStrings returns printable runs capped at limit bytes, keeping UTF-8 and undoing Kryo's high-bit end-of-string marker.
+func extractStrings(b []byte, limit int) ([]string, bool) {
 	var out []string
 	var cur []byte
 	total := 0
+	truncated := false
 	flush := func() {
 		if len(strings.TrimSpace(string(cur))) >= minStringRun {
 			out = append(out, strings.TrimSpace(string(cur)))
@@ -122,10 +138,21 @@ func extractStrings(b []byte, limit int) []string {
 		}
 		cur = cur[:0]
 	}
-	for i := 0; i < len(b) && total < limit; {
+	add := func(src []byte) {
+		room := max(limit-total-len(cur), 0)
+		if len(src) > room {
+			src, truncated = src[:room], true
+		}
+		cur = append(cur, src...)
+	}
+	for i := 0; i < len(b); {
+		if total+len(cur) >= limit {
+			truncated = truncated || len(b) > i
+			break
+		}
 		c := b[i]
 		if c >= 0x20 && c < 0x7f {
-			cur = append(cur, c)
+			add(b[i : i+1])
 			i++
 			continue
 		}
@@ -134,21 +161,21 @@ func extractStrings(b []byte, limit int) []string {
 			if l, hdr := kryoLength(b[i:]); l >= minStringRun {
 				if n, ok := prefixedString(b[i+hdr:], l); ok {
 					flush()
-					cur = append(cur, b[i+hdr:i+hdr+n]...)
+					add(b[i+hdr : i+hdr+n])
 					flush()
 					i += hdr + n
 					continue
 				}
 			}
 			if c >= 0xa0 && c < 0xff && len(cur) > 0 {
-				cur = append(cur, c&0x7f)
+				add([]byte{c & 0x7f})
 			}
 		}
 		flush()
 		i++
 	}
 	flush()
-	return out
+	return out, truncated
 }
 
 // kryoLength decodes a Kryo string length header: 6 bits in the first byte, 0x40 set when 7-bit groups follow.

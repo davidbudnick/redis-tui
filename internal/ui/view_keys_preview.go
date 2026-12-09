@@ -44,7 +44,7 @@ func (m Model) buildPreviewPanel(width int) string {
 			meta = append(meta, dimStyle.Render(fmt.Sprintf("%d fields", len(m.PreviewValue.HashValue))))
 		case types.KeyTypeProtobuf:
 			meta = append(meta, dimStyle.Render(protobufMeta(m.PreviewValue)))
-			if root, _ := splitRootValues(m.PreviewValue.DecodedValue); len(root) > 0 {
+			if root := objectGraphRoots(m.PreviewValue); len(root) > 0 {
 				meta = append(meta, dimStyle.Render("root ")+normalStyle.Render(strings.Join(root, ", ")))
 			}
 		}
@@ -230,7 +230,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			lines = append(lines, dimStyle.Render("(unable to decode)"))
 			break
 		}
-		_, body := splitRootValues(m.PreviewValue.DecodedValue)
+		_, body := splitObjectGraph(m.PreviewValue)
 		lines = previewBlock(body, maxWidth, maxLines)
 
 	case types.KeyTypeBitmap:
