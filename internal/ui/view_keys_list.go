@@ -197,7 +197,7 @@ func (m Model) viewKeysListOnly() string {
 
 // keysWindow returns the clamped selection and the visible key range for the split view.
 func (m Model) keysWindow() (selectedIdx, startIdx, endIdx int) {
-	maxVisible := max(m.Height-8, 5)
+	maxVisible := max(m.Height-5, 5)
 	selectedIdx = min(max(m.SelectedKeyIdx, 0), max(len(m.Keys)-1, 0))
 	startIdx = max(selectedIdx-maxVisible+1, 0)
 	endIdx = min(startIdx+maxVisible, len(m.Keys))
@@ -235,26 +235,25 @@ func (m Model) buildKeysListPanel(width int) string {
 	if m.TotalKeys > 0 {
 		titleText += fmt.Sprintf(" [%d]", m.TotalKeys)
 	}
-	b.WriteString(titleStyle.Render(titleText))
+	title := titleStyle.MarginBottom(0).Render(titleText)
 	if m.keyChanges > 0 {
-		b.WriteString(dimStyle.Render(fmt.Sprintf("  %d changed · r:refresh", m.keyChanges)))
+		title += dimStyle.Render(fmt.Sprintf("  %d changed · r:refresh", m.keyChanges))
 	}
 	if m.UpdateAvailable != "" {
-		b.WriteString(dimStyle.Render("  ↑ " + m.UpdateAvailable))
+		title += dimStyle.Render("  ↑ " + m.UpdateAvailable)
 	}
-	b.WriteString("\n\n")
 
-	// Pattern filter
-	b.WriteString(keyStyle.Render("Filter: "))
+	filter := keyStyle.Render("Filter: ")
 	if m.Inputs.PatternInput.Focused() {
-		b.WriteString(m.Inputs.PatternInput.View())
+		filter += m.Inputs.PatternInput.View()
 	} else {
 		pattern := m.KeyPattern
 		if pattern == "" {
 			pattern = "*"
 		}
-		b.WriteString(normalStyle.Render(pattern))
+		filter += normalStyle.Render(pattern)
 	}
+	b.WriteString(bottomBar(width, title, "", filter))
 	b.WriteString("\n\n")
 
 	if len(m.Keys) == 0 {

@@ -149,7 +149,7 @@ func TestViewKeysFixedHeight(t *testing.T) {
 		t.Fatalf("render height = %d, want %d", len(lines), m.Height)
 	}
 	last := lines[len(lines)-1]
-	for _, want := range []string{"1-22 of 100", "r:refresh", "Connected"} {
+	for _, want := range []string{"1-25 of 100", "r:refresh", "Connected"} {
 		if !strings.Contains(last, want) {
 			t.Errorf("bottom line missing %q: %q", want, last)
 		}

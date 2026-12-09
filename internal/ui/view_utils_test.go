@@ -575,3 +575,44 @@ func BenchmarkColorizeJSONLarge(b *testing.B) {
 		_ = colorizeJSON(s)
 	}
 }
+
+func TestPreviewBlockAndTypeNames(t *testing.T) {
+	got := previewBlock("a\nb\nc\nd\n", 10, 3)
+	if len(got) != 3 || !strings.Contains(got[2], "2 more lines") {
+		t.Errorf("previewBlock = %q", got)
+	}
+	if got := previewBlock("a\nb", 10, 3); len(got) != 2 {
+		t.Errorf("previewBlock short = %q", got)
+	}
+	for s, want := range map[string]bool{"BookDto": true, "OrderLineItemDto": true, "Plain": false, "ABC": false, "lower": false, "Two Words": false} {
+		if isTypeName(s) != want {
+			t.Errorf("isTypeName(%q) != %v", s, want)
+		}
+	}
+	if got := colorizeProtobufLine("  BookDto"); got != "  "+keyStyle.Render("BookDto") {
+		t.Errorf("indented type name = %q", got)
+	}
+	if got := colorizeProtobufLine("◆ f  (gzip+binary, 1 B → 2 B)"); got != dimStyle.Render("◆ ")+hashFieldStyle.Render("f")+"  "+metaDimStyle.Render("(gzip+binary, 1 B → 2 B)") {
+		t.Errorf("field line = %q", got)
+	}
+	if got := colorizeProtobufLine("◆ f"); got != dimStyle.Render("◆ ")+hashFieldStyle.Render("f") {
+		t.Errorf("bare field line = %q", got)
+	}
+}
+
+func TestPreviewPanelHeaderMeta(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 160, 40
+	m.Keys = []types.RedisKey{{Key: "p", Type: types.KeyTypeProtobuf}}
+	m.PreviewKey = "p"
+	m.PreviewValue = types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: "gzip+binary", DecodedValue: "10001234\n\nBookDto\n  a", RawSize: 10, DecodedSize: 20}
+	out := m.buildPreviewPanel(70)
+	if !strings.Contains(out, "gzip+binary 10 B → 20 B") || !strings.Contains(out, "10001234") || strings.Contains(out, "Format:") {
+		t.Errorf("protobuf preview header:\n%s", out)
+	}
+	m.Keys[0].Type = types.KeyTypeHash
+	m.PreviewValue = types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": "v", "g": "w"}}
+	if out := m.buildPreviewPanel(70); !strings.Contains(out, "2 fields") || !strings.Contains(out, "f") {
+		t.Errorf("hash preview header:\n%s", out)
+	}
+}

@@ -75,6 +75,8 @@ func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Mod
 			m.PreviewRendered = formatPossibleJSON(msg.Value.JSONValue)
 		case types.KeyTypeProtobuf:
 			m.PreviewRendered = formatProtobufValue(msg.Value)
+		case types.KeyTypeHash:
+			m.PreviewRendered = buildDetailValueContent(msg.Value)
 		}
 		if msg.Value.Type != "" && m.Keys[m.SelectedKeyIdx].Type != msg.Value.Type {
 			m.Keys[m.SelectedKeyIdx].Type = msg.Value.Type
