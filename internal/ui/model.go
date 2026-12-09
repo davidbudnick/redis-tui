@@ -56,27 +56,28 @@ type Model struct {
 	PendingSelectKey  string
 
 	// New fields for additional features
-	VimEditor          *editor.Model
-	EditingIndex       int
-	EditingField       string
-	AddCollectionInput []textinput.Model
-	AddCollFocusIdx    int
-	LuaResult          string
-	PubSubInput        []textinput.Model
-	PubSubFocusIdx     int
-	PubSubMessages     []types.PubSubMessage
-	PubSubChannels     []types.PubSubChannel
-	SelectedChannelIdx int
-	SlowLogEntries     []types.SlowLogEntry
-	slowLogCursor      int
-	slowLogDetail      bool
-	MemoryUsage        int64
-	SelectedItemIdx    int
-	SortBy             string
-	SortAsc            bool
-	TestConnResult     string
-	LogCursor          int
-	ShowingLogDetail   bool
+	VimEditor           *editor.Model
+	EditingIndex        int
+	EditingField        string
+	AddCollectionInput  []textinput.Model
+	AddCollFocusIdx     int
+	LuaResult           string
+	PubSubInput         []textinput.Model
+	PubSubFocusIdx      int
+	PubSubMessages      []types.PubSubMessage
+	PubSubChannels      []types.PubSubChannel
+	SelectedChannelIdx  int
+	SlowLogEntries      []types.SlowLogEntry
+	slowLogCursor       int
+	slowLogDetail       bool
+	slowLogDetailScroll int
+	MemoryUsage         int64
+	SelectedItemIdx     int
+	SortBy              string
+	SortAsc             bool
+	TestConnResult      string
+	LogCursor           int
+	ShowingLogDetail    bool
 
 	// Favorites and recent keys
 	Favorites         []types.Favorite

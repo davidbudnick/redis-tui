@@ -211,11 +211,11 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
-// buildGroupRows renders the visible window of the grouped key tree in the list columns.
-func (m Model) buildGroupRows(keyWidth, typeWidth int) string {
+// buildGroupRows renders up to visible rows of the grouped key tree in the list columns.
+func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 	var b strings.Builder
 	rows := m.groupRows()
-	sel, start, end := windowRange(m.groupIdx, len(rows), max(m.Height-5, 5))
+	sel, start, end := windowRange(m.groupIdx, len(rows), visible)
 	for i := start; i < end; i++ {
 		r := rows[i]
 		label, tail := escapeControl(r.name), ""

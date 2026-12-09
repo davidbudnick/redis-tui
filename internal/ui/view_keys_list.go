@@ -118,80 +118,86 @@ func (m Model) viewKeysListOnly() string {
 		b.WriteString(dimStyle.Render(strings.Repeat("─", 70)))
 		b.WriteString("\n")
 
-		maxVisible := m.Height - 15
-		if maxVisible < 5 {
-			maxVisible = 5
-		}
+		maxVisible := max(m.Height-15, 5)
 
-		// Ensure selected index is within bounds
-		selectedIdx := m.SelectedKeyIdx
-		if selectedIdx >= len(m.Keys) {
-			selectedIdx = len(m.Keys) - 1
-		}
-		if selectedIdx < 0 {
-			selectedIdx = 0
-		}
+		if m.groupView {
+			b.WriteString(m.buildGroupRows(40, 12, maxVisible))
+			if m.KeyCursor > 0 {
+				b.WriteString(dimStyle.Render(" [l:load more]"))
+			}
+		} else {
 
-		startIdx := 0
-		if selectedIdx >= maxVisible {
-			startIdx = selectedIdx - maxVisible + 1
-		}
-		endIdx := startIdx + maxVisible
-		if endIdx > len(m.Keys) {
-			endIdx = len(m.Keys)
-			// Adjust startIdx to show more items when at end of list
-			if endIdx-startIdx < maxVisible {
-				startIdx = endIdx - maxVisible
-				if startIdx < 0 {
-					startIdx = 0
+			// Ensure selected index is within bounds
+			selectedIdx := m.SelectedKeyIdx
+			if selectedIdx >= len(m.Keys) {
+				selectedIdx = len(m.Keys) - 1
+			}
+			if selectedIdx < 0 {
+				selectedIdx = 0
+			}
+
+			startIdx := 0
+			if selectedIdx >= maxVisible {
+				startIdx = selectedIdx - maxVisible + 1
+			}
+			endIdx := startIdx + maxVisible
+			if endIdx > len(m.Keys) {
+				endIdx = len(m.Keys)
+				// Adjust startIdx to show more items when at end of list
+				if endIdx-startIdx < maxVisible {
+					startIdx = endIdx - maxVisible
+					if startIdx < 0 {
+						startIdx = 0
+					}
 				}
 			}
-		}
 
-		for i := startIdx; i < endIdx; i++ {
-			key := m.Keys[i]
-			keyName := escapeControl(key.Key)
-			if len(keyName) > 40 {
-				keyName = keyName[:37] + "..."
-			}
+			for i := startIdx; i < endIdx; i++ {
+				key := m.Keys[i]
+				keyName := escapeControl(key.Key)
+				if len(keyName) > 40 {
+					keyName = keyName[:37] + "..."
+				}
 
-			ttlStr := "∞"
-			var ttlStyleLocal lipgloss.Style
-			if key.TTL > 0 {
-				seconds := int(key.TTL.Seconds() + 0.5)
-				ttlStr = fmt.Sprintf("%ds", seconds)
-				if seconds <= 10 {
-					ttlStyleLocal = ttlCriticalStyle
-				} else if seconds <= 60 {
-					ttlStyleLocal = ttlWarningStyle
+				ttlStr := "∞"
+				var ttlStyleLocal lipgloss.Style
+				if key.TTL > 0 {
+					seconds := int(key.TTL.Seconds() + 0.5)
+					ttlStr = fmt.Sprintf("%ds", seconds)
+					if seconds <= 10 {
+						ttlStyleLocal = ttlCriticalStyle
+					} else if seconds <= 60 {
+						ttlStyleLocal = ttlWarningStyle
+					} else {
+						ttlStyleLocal = normalStyle
+					}
+				} else if key.TTL == -2 {
+					ttlStr = "expired"
+					ttlStyleLocal = errorStyle
 				} else {
-					ttlStyleLocal = normalStyle
+					ttlStyleLocal = dimStyle
 				}
-			} else if key.TTL == -2 {
-				ttlStr = "expired"
-				ttlStyleLocal = errorStyle
-			} else {
-				ttlStyleLocal = dimStyle
+
+				typePart := getTypeStyle(key.Type).Render(fmt.Sprintf("%-12s", key.Type))
+				ttlPart := ttlStyleLocal.Render(fmt.Sprintf("%-15s", ttlStr))
+
+				line := fmt.Sprintf("%-40s %s %s", keyName, typePart, ttlPart)
+				if i == selectedIdx {
+					b.WriteString(selectedStyle.Render("▶ " + fmt.Sprintf("%-40s %-12s %-15s", keyName, key.Type, ttlStr)))
+				} else {
+					b.WriteString(normalStyle.Render("  ") + line)
+				}
+				b.WriteString("\n")
 			}
 
-			typePart := getTypeStyle(key.Type).Render(fmt.Sprintf("%-12s", key.Type))
-			ttlPart := ttlStyleLocal.Render(fmt.Sprintf("%-15s", ttlStr))
-
-			line := fmt.Sprintf("%-40s %s %s", keyName, typePart, ttlPart)
-			if i == selectedIdx {
-				b.WriteString(selectedStyle.Render("▶ " + fmt.Sprintf("%-40s %-12s %-15s", keyName, key.Type, ttlStr)))
-			} else {
-				b.WriteString(normalStyle.Render("  ") + line)
+			if len(m.Keys) > maxVisible {
+				b.WriteString(dimStyle.Render(fmt.Sprintf("\nShowing %d-%d of %d", startIdx+1, endIdx, len(m.Keys))))
 			}
-			b.WriteString("\n")
+			if m.KeyCursor > 0 {
+				b.WriteString(dimStyle.Render(" [l:load more]"))
+			}
 		}
 
-		if len(m.Keys) > maxVisible {
-			b.WriteString(dimStyle.Render(fmt.Sprintf("\nShowing %d-%d of %d", startIdx+1, endIdx, len(m.Keys))))
-		}
-		if m.KeyCursor > 0 {
-			b.WriteString(dimStyle.Render(" [l:load more]"))
-		}
 	}
 
 	b.WriteString("\n\n")
@@ -295,7 +301,7 @@ func (m Model) buildKeysListPanel(width int) string {
 	b.WriteString("\n")
 
 	if m.groupView {
-		b.WriteString(m.buildGroupRows(keyWidth, typeWidth))
+		b.WriteString(m.buildGroupRows(keyWidth, typeWidth, max(m.Height-5, 5)))
 		return b.String()
 	}
 

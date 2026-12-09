@@ -915,3 +915,17 @@ func TestSplitRootValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitObjectGraphOnlyForObjectGraphs(t *testing.T) {
+	text := types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: "gzip+text", DecodedValue: "Intro paragraph\n\nSecond paragraph"}
+	if root, body := splitObjectGraph(text); root != nil || body != text.DecodedValue {
+		t.Errorf("gzip+text split = %q, %q", root, body)
+	}
+	if got := buildDetailValueContent(text); !strings.HasPrefix(got, "Intro paragraph") {
+		t.Errorf("gzip+text detail lost its first paragraph: %q", got)
+	}
+	graph := types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: "gzip+binary", DecodedValue: "10001234\n\nBookDto\n  a"}
+	if root, body := splitObjectGraph(graph); strings.Join(root, ",") != "10001234" || body != "BookDto\n  a" {
+		t.Errorf("gzip+binary split = %q, %q", root, body)
+	}
+}

@@ -47,7 +47,7 @@ func (m Model) viewKeyDetail() string {
 	}
 	if m.CurrentValue.Type == types.KeyTypeProtobuf {
 		meta = append(meta, dimStyle.Render(protobufMeta(m.CurrentValue)))
-		if root, _ := splitRootValues(m.CurrentValue.DecodedValue); len(root) > 0 {
+		if root := objectGraphRoots(m.CurrentValue); len(root) > 0 {
 			meta = append(meta, dimStyle.Render("root ")+normalStyle.Render(strings.Join(root, ", ")))
 		}
 	}
@@ -223,7 +223,7 @@ func buildDetailValueContent(value types.RedisValue) string {
 	case types.KeyTypeHyperLogLog:
 		fmt.Fprintf(&vc, "Estimated cardinality: %d", value.HLLCount)
 	case types.KeyTypeProtobuf:
-		_, body := splitRootValues(protobufBody(value))
+		_, body := splitObjectGraph(value)
 		vc.WriteString(body)
 	case types.KeyTypeBitmap:
 		fmt.Fprintf(&vc, "Bit count: %d\n\n", value.BitCount)
@@ -276,6 +276,20 @@ func protobufMeta(v types.RedisValue) string {
 		return fmt.Sprintf("%s %s", format, formatBytes(int64(v.RawSize)))
 	}
 	return format
+}
+
+// splitObjectGraph splits root values off a gzip object graph body and leaves every other decoded format whole.
+func splitObjectGraph(v types.RedisValue) ([]string, string) {
+	if v.DecodedFormat != "gzip+binary" {
+		return nil, protobufBody(v)
+	}
+	return splitRootValues(protobufBody(v))
+}
+
+// objectGraphRoots returns the root values of a gzip object graph for the header line.
+func objectGraphRoots(v types.RedisValue) []string {
+	root, _ := splitObjectGraph(v)
+	return root
 }
 
 // splitRootValues separates the few top-level values a decoded object graph starts with from the grouped objects after them.

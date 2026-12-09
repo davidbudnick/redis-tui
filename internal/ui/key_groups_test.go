@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -195,5 +196,55 @@ func TestBuildGroupRowsView(t *testing.T) {
 	}
 	if out := m.viewKeys(); !strings.Contains(out, "s:separator") {
 		t.Errorf("group help missing from footer")
+	}
+}
+
+func TestGroupViewNarrowList(t *testing.T) {
+	m := groupModel(t, "app:a", "app:b", "zed:c")
+	m.Width = 80
+	m.enterGroupView()
+	m.KeyCursor = 5
+	out := m.viewKeys()
+	if !strings.Contains(out, "▸ app") || !strings.Contains(out, "l:load more") || strings.Contains(out, "app:a") {
+		t.Errorf("narrow grouped view should draw the collapsed tree:\n%s", out)
+	}
+	m.KeyCursor = 0
+	if out := m.viewKeys(); strings.Contains(out, "l:load more") {
+		t.Errorf("no load-more hint without a cursor:\n%s", out)
+	}
+}
+
+func TestListFooterShowsStatus(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.Width, m.Height = 100, 24
+	m.StatusMsg = "Error: config save rejected"
+	m.RedisConfigParams = []types.RedisConfigParam{{Name: "maxmemory", Value: "0"}}
+	if out := m.viewRedisConfig(); !strings.Contains(out, "Error: config save rejected") {
+		t.Errorf("config list footer missing status:\n%s", out)
+	}
+	m.RedisConfigParams = nil
+	if out := m.viewRedisConfig(); !strings.Contains(out, "Error: config save rejected") {
+		t.Errorf("empty config list footer missing status:\n%s", out)
+	}
+	m.SlowLogEntries = []types.SlowLogEntry{{ID: 1, Args: []string{"GET", "a"}}}
+	m.slowLogDetail = true
+	if out := m.viewSlowLog(); !strings.Contains(out, "Error: config save rejected") {
+		t.Errorf("slow log entry footer missing status:\n%s", out)
+	}
+}
+
+func TestConfigEditFitsScreen(t *testing.T) {
+	for _, width := range []int{50, 80, 120} {
+		m, _, _ := newTestModel(t)
+		m.Width, m.Height = width, 24
+		m.RedisConfigParams = []types.RedisConfigParam{{Name: "maxmemory", Value: "0"}}
+		m.EditingConfigParam = "maxmemory"
+		m.Inputs.ConfigEditInput.SetValue(strings.Repeat("v", 200))
+		m.Inputs.ConfigEditInput.Focus()
+		for line := range strings.SplitSeq(m.viewRedisConfig(), "\n") {
+			if lipgloss.Width(line) > width {
+				t.Errorf("width %d: edit row wider than screen (%d): %q", width, lipgloss.Width(line), line)
+			}
+		}
 	}
 }
