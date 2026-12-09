@@ -59,11 +59,11 @@ func (m *Model) loadPreview(key string) tea.Cmd {
 		return nil
 	}
 	m.previewInflight[key] = true
-	load := m.Cmds.LoadKeyPreview(key)
+	load, height := m.Cmds.LoadKeyPreview(key), m.Height
 	return func() tea.Msg {
 		msg := load()
 		if p, ok := msg.(types.KeyPreviewLoadedMsg); ok && p.Err == nil {
-			p.Rendered = renderPreview(p.Value)
+			p.Rendered = renderPreview(p.Value, height)
 			return p
 		}
 		return msg

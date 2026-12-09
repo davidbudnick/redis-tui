@@ -1,8 +1,12 @@
 package ui
 
 import (
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/davidbudnick/redis-tui/internal/types"
 
@@ -55,15 +59,16 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Model, tea.Cmd) {
 	delete(m.previewInflight, msg.Key)
 	if msg.Err == nil && msg.Rendered == "" {
-		msg.Rendered = renderPreview(msg.Value)
+		msg.Rendered = renderPreview(msg.Value, m.Height)
 	}
 	if msg.Err == nil && m.previewCache != nil {
-		if m.previewBytes+len(msg.Rendered) > previewCacheBytes {
+		size := previewSize(msg.Value, msg.Rendered)
+		if m.previewBytes+size > previewCacheBytes {
 			clear(m.previewCache)
 			m.previewBytes = 0
 		}
 		m.previewCache[msg.Key] = cachedPreview{value: msg.Value, rendered: msg.Rendered}
-		m.previewBytes += len(msg.Rendered)
+		m.previewBytes += size
 	}
 	if msg.Err != nil {
 		slog.Error("Failed to load key preview", "key", msg.Key, "error", msg.Err)
@@ -86,8 +91,8 @@ func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Mod
 	return m, nil
 }
 
-// renderPreview pre-renders a preview body for the keys panel.
-func renderPreview(v types.RedisValue) string {
+// renderPreview pre-renders a preview body for the keys panel, building only the lines a screen of the given height shows.
+func renderPreview(v types.RedisValue, height int) string {
 	switch v.Type {
 	case types.KeyTypeString:
 		return formatPossibleJSON(v.StringValue)
@@ -96,9 +101,38 @@ func renderPreview(v types.RedisValue) string {
 	case types.KeyTypeProtobuf:
 		return formatProtobufValue(v)
 	case types.KeyTypeHash:
-		return buildDetailValueContent(v)
+		return hashPreview(v, max(height-6, 5))
 	}
 	return ""
+}
+
+// previewSize approximates the bytes a cached preview holds.
+func previewSize(v types.RedisValue, rendered string) int {
+	n := len(rendered) + len(v.StringValue) + len(v.JSONValue) + len(v.DecodedValue)
+	for k, x := range v.HashValue {
+		n += len(k) + len(x)
+	}
+	for _, x := range slices.Concat(v.ListValue, v.SetValue) {
+		n += len(x)
+	}
+	for _, z := range v.ZSetValue {
+		n += len(z.Member)
+	}
+	return n
+}
+
+// hashPreview renders sorted hash fields until lines are filled, then counts the fields left out.
+func hashPreview(v types.RedisValue, lines int) string {
+	keys := slices.Sorted(maps.Keys(v.HashValue))
+	var out []string
+	for i, k := range keys {
+		if len(out) >= lines-1 {
+			return strings.Join(append(out[:lines-1], fmt.Sprintf("… %d more fields", len(keys)-i)), "\n")
+		}
+		field := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{k: v.HashValue[k]}}
+		out = append(out, strings.Split(strings.TrimRight(buildDetailValueContent(field), "\n"), "\n")...)
+	}
+	return strings.Join(out, "\n")
 }
 
 func (m Model) handleKeyDeletedMsg(msg types.KeyDeletedMsg) (tea.Model, tea.Cmd) {
