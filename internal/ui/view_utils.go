@@ -361,6 +361,19 @@ func colorizeProtobuf(s string) string {
 	return strings.Join(lines, "\n")
 }
 
+// isTypeName reports whether s looks like a CamelCase class name such as BookDto.
+func isTypeName(s string) bool {
+	if s[0] < 'A' || s[0] > 'Z' || strings.ContainsAny(s, " :") {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' && s[i-1] >= 'a' && s[i-1] <= 'z' {
+			return true
+		}
+	}
+	return false
+}
+
 // colorizeProtobufLine highlights a single protobuf decode_raw line.
 func colorizeProtobufLine(line string) string {
 	indentLen := 0
@@ -382,8 +395,14 @@ func colorizeProtobufLine(line string) string {
 		return metaDimStyle.Render(line)
 	case rest == "{" || rest == "}":
 		return indent + bracketStyle.Render(rest)
-	case indentLen == 0 && rest[0] >= 'A' && rest[0] <= 'Z' && !strings.ContainsAny(rest, " :"):
-		return keyStyle.Render(rest)
+	case strings.HasPrefix(rest, "◆ "):
+		name, tail, _ := strings.Cut(strings.TrimPrefix(rest, "◆ "), "  ")
+		if tail != "" {
+			tail = "  " + metaDimStyle.Render(tail)
+		}
+		return indent + dimStyle.Render("◆ ") + hashFieldStyle.Render(name) + tail
+	case indentLen <= 2 && isTypeName(rest):
+		return indent + keyStyle.Render(rest)
 	case decode.IsID(strings.TrimSuffix(rest, "…")):
 		return indent + idStyle.Render(rest)
 	}

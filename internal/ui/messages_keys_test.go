@@ -431,4 +431,10 @@ func TestHandleKeyPreviewLoadedMsg_CachedTypes(t *testing.T) {
 	if model.PreviewRendered == "" || !strings.Contains(model.PreviewRendered, "protobuf") {
 		t.Errorf("expected protobuf preview render, got %q", model.PreviewRendered)
 	}
+	msg = types.KeyPreviewLoadedMsg{Key: "s", Value: types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": "v"}}}
+	got, _ = model.handleKeyPreviewLoadedMsg(msg)
+	model = got.(Model)
+	if model.PreviewRendered != "◆ f: v" {
+		t.Errorf("expected hash preview to match detail, got %q", model.PreviewRendered)
+	}
 }

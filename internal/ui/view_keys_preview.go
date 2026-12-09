@@ -2,9 +2,7 @@ package ui
 
 import (
 	"fmt"
-	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
@@ -12,11 +10,6 @@ import (
 
 func (m Model) buildPreviewPanel(width int) string {
 	var b strings.Builder
-
-	b.WriteString(titleStyle.Render("Preview"))
-	b.WriteString("\n")
-	b.WriteString(dimStyle.Render(strings.Repeat("─", width)))
-	b.WriteString("\n\n")
 
 	// Check if we have keys
 	if len(m.Keys) == 0 || m.SelectedKeyIdx >= len(m.Keys) {
@@ -26,58 +19,40 @@ func (m Model) buildPreviewPanel(width int) string {
 
 	selectedKey := m.Keys[m.SelectedKeyIdx]
 
-	// Key name (with word wrap for long keys)
-	b.WriteString(keyStyle.Render("Key: "))
-	keyName := escapeControl(selectedKey.Key)
-	if width > 12 && len(keyName) > width-6 {
-		keyName = keyName[:width-9] + "..."
-	}
-	b.WriteString(normalStyle.Render(keyName))
-	b.WriteString("\n\n")
+	typeLabel := getTypeStyleBold(selectedKey.Type).Render(string(selectedKey.Type))
+	keyName := truncateRunes(escapeControl(selectedKey.Key), max(width-2-lipgloss.Width(typeLabel), 8))
+	b.WriteString(bottomBar(width, keyNameStyle.Render(keyName), "", typeLabel))
+	b.WriteString("\n")
 
-	// Type with color
-	b.WriteString(keyStyle.Render("Type: "))
-	b.WriteString(getTypeStyleBold(selectedKey.Type).Render(string(selectedKey.Type)))
-	b.WriteString("\n\n")
-
-	// TTL with visual indicator
-	b.WriteString(keyStyle.Render("TTL: "))
+	ttl := dimStyle.Render("No expiry")
 	if selectedKey.TTL > 0 {
 		seconds := int(selectedKey.TTL.Seconds() + 0.5)
-		var ttlStr string
-		var ttlStyle lipgloss.Style
-
-		if seconds < 60 {
-			ttlStr = fmt.Sprintf("%d seconds", seconds)
-		} else if seconds < 3600 {
-			ttlStr = fmt.Sprintf("%d minutes", seconds/60)
-		} else if seconds < 86400 {
-			ttlStr = fmt.Sprintf("%d hours", seconds/3600)
-		} else {
-			ttlStr = fmt.Sprintf("%d days", seconds/86400)
-		}
-
+		ttlStyle := ttlGreenStyle
+		ttlStr := humanSeconds(seconds)
 		if seconds <= 10 {
-			ttlStyle = errorStyle // Red
+			ttlStyle = errorStyle
 			ttlStr = "⚠ " + ttlStr
 		} else if seconds <= 60 {
-			ttlStyle = ttlWarningStyle // Yellow
-		} else {
-			ttlStyle = ttlGreenStyle // Green
+			ttlStyle = ttlWarningStyle
 		}
-		b.WriteString(ttlStyle.Render(ttlStr))
-	} else {
-		b.WriteString(dimStyle.Render("No expiry"))
+		ttl = ttlStyle.Render(ttlStr)
 	}
+	meta := []string{dimStyle.Render("TTL ") + ttl}
+	if m.PreviewKey == selectedKey.Key {
+		switch m.PreviewValue.Type {
+		case types.KeyTypeHash:
+			meta = append(meta, dimStyle.Render(fmt.Sprintf("%d fields", len(m.PreviewValue.HashValue))))
+		case types.KeyTypeProtobuf:
+			meta = append(meta, dimStyle.Render(protobufMeta(m.PreviewValue)))
+			if root, _ := splitRootValues(m.PreviewValue.DecodedValue); len(root) > 0 {
+				meta = append(meta, dimStyle.Render("root ")+normalStyle.Render(strings.Join(root, ", ")))
+			}
+		}
+	}
+	b.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(strings.Join(meta, dimStyle.Render("  ·  "))))
 	b.WriteString("\n\n")
-
-	// Separator before value
 	b.WriteString(dimStyle.Render(strings.Repeat("─", width)))
-	b.WriteString("\n\n")
-
-	// Value section
-	b.WriteString(keyStyle.Render("Value"))
-	b.WriteString("\n\n")
+	b.WriteString("\n")
 
 	// Check if preview is loaded
 	if m.PreviewKey != selectedKey.Key {
@@ -86,7 +61,7 @@ func (m Model) buildPreviewPanel(width int) string {
 	}
 
 	// Render value based on type
-	maxLines := m.Height - 17
+	maxLines := m.Height - 6
 	if maxLines < 5 {
 		maxLines = 5
 	}
@@ -197,31 +172,11 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			return dimStyle.Render("(empty hash)")
 		}
 
-		// Sort keys for consistent display
-		hashKeys := make([]string, 0, len(m.PreviewValue.HashValue))
-		for k := range m.PreviewValue.HashValue {
-			hashKeys = append(hashKeys, k)
+		body := m.PreviewRendered
+		if body == "" {
+			body = buildDetailValueContent(m.PreviewValue)
 		}
-		sort.Strings(hashKeys)
-
-		lines = append(lines, dimStyle.Render(fmt.Sprintf("Fields: %d", len(hashKeys))))
-		lines = append(lines, "")
-
-		for i, k := range hashKeys {
-			if i >= maxLines-2 {
-				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(hashKeys)-i)))
-				break
-			}
-			v := m.PreviewValue.HashValue[k]
-
-			// Truncate key and value
-			displayKey := truncateRunes(escapeControl(k), max(15, maxWidth/3))
-			maxValLen := max(10, maxWidth-utf8.RuneCountInString(displayKey)-2)
-			displayVal := truncateRunes(previewText(v), maxValLen)
-
-			fieldName := hashFieldStyle.Render(displayKey)
-			lines = append(lines, fmt.Sprintf("%s: %s", fieldName, normalStyle.Render(displayVal)))
-		}
+		lines = previewBlock(body, maxWidth, maxLines)
 
 	case types.KeyTypeStream:
 		if len(m.PreviewValue.StreamValue) == 0 {
@@ -271,34 +226,12 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 		lines = append(lines, normalStyle.Render(fmt.Sprintf("Estimated cardinality: %d", m.PreviewValue.HLLCount)))
 
 	case types.KeyTypeProtobuf:
-		format := m.PreviewValue.DecodedFormat
-		if format == "" {
-			format = "protobuf"
-		}
-		lines = append(lines, dimStyle.Render(fmt.Sprintf("Format: %s", format)))
-		if m.PreviewValue.RawSize > 0 {
-			if m.PreviewValue.DecodedSize > 0 && m.PreviewValue.DecodedSize != m.PreviewValue.RawSize {
-				lines = append(lines, dimStyle.Render(fmt.Sprintf("Size: %s → %s",
-					formatBytes(int64(m.PreviewValue.RawSize)),
-					formatBytes(int64(m.PreviewValue.DecodedSize)))))
-			} else {
-				lines = append(lines, dimStyle.Render(fmt.Sprintf("Size: %s", formatBytes(int64(m.PreviewValue.RawSize)))))
-			}
-		}
-		lines = append(lines, "")
-		body := m.PreviewValue.DecodedValue
-		if body == "" {
+		if m.PreviewValue.DecodedValue == "" {
 			lines = append(lines, dimStyle.Render("(unable to decode)"))
 			break
 		}
-		valueLines := strings.Split(body, "\n")
-		for i, line := range valueLines {
-			if i >= maxLines-3 {
-				lines = append(lines, dimStyle.Render(fmt.Sprintf("... (%d more lines)", len(valueLines)-i)))
-				break
-			}
-			lines = append(lines, colorizeProtobufLine(truncateRunes(line, maxWidth)))
-		}
+		_, body := splitRootValues(m.PreviewValue.DecodedValue)
+		lines = previewBlock(body, maxWidth, maxLines)
 
 	case types.KeyTypeBitmap:
 		lines = append(lines, dimStyle.Render(fmt.Sprintf("Bit count: %d", m.PreviewValue.BitCount)))
@@ -342,4 +275,17 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// previewBlock truncates and colors decoded lines to fit the preview, ending with a count of what was cut.
+func previewBlock(body string, width, maxLines int) []string {
+	src := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	lines := make([]string, 0, min(len(src), maxLines))
+	for i, line := range src {
+		if i >= maxLines-1 && len(src) > maxLines {
+			return append(lines, dimStyle.Render(fmt.Sprintf("… %d more lines", len(src)-i)))
+		}
+		lines = append(lines, colorizeProtobufLine(truncateRunes(line, width)))
+	}
+	return lines
 }
