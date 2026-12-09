@@ -51,7 +51,7 @@ Redis Stack remains optional via `make docker-up-standalone-stack` / `make docke
 
 ## Seed Data
 
-Populate an instance with sample data covering every data type — including raw protobuf and s2-compressed protobuf strings for the TUI decoder. Native RedisJSON keys are seeded automatically when the module is available (Redis Stack), otherwise they are skipped gracefully.
+Populate an instance with sample data covering every data type — including raw protobuf, s2-compressed protobuf, and gzip-compressed Kryo-style payloads (a string and a hash) for the TUI decoders. Native RedisJSON keys are seeded automatically when the module is available (Redis Stack), otherwise they are skipped gracefully.
 
 ```sh
 # Standalone (localhost:6379)

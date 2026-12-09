@@ -6,12 +6,16 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"time"
+	"unicode/utf8"
 
 	"github.com/klauspost/compress/s2"
 	"github.com/redis/go-redis/v9"
@@ -81,6 +85,7 @@ func runSeeds(ctx context.Context, rdb redis.Cmdable) {
 	seedNestedKeys(ctx, rdb)
 	seedJSONStrings(ctx, rdb)
 	seedProtobuf(ctx, rdb)
+	seedGzipKryo(ctx, rdb)
 	if checkJSON(ctx, rdb) {
 		seedJSON(ctx, rdb)
 	} else {
@@ -396,6 +401,89 @@ func protoNested(num protowire.Number, inner []byte) []byte {
 	return b
 }
 
+// demoBook is a catalog entry for the gzip-compressed Kryo-style demo payloads.
+type demoBook struct {
+	id, title, blurb, genre string
+}
+
+var demoBooks = []demoBook{
+	{"9b2e4f61-3c7a-4d58-8e19-a4f0c6b2d371", "The Glass Orchard", "A botanist inherits a greenhouse – and the secrets growing inside it.", "Mystery"},
+	{"a3c5e702-4d8b-4e69-9f2a-b5017d3c4e82", "Northern Lights Atlas", "Forty maps of the aurora – charted across three winters.", "Science"},
+	{"b4d6f813-5e9c-4f7a-a03b-c6128e4d5f93", "Quiet Engines", "Short stories about the machines that keep a small town running.", "Fiction"},
+	{"c5e70924-6fad-408b-b14c-d7239f5e60a4", "Salt and Cedar", "A coastal cookbook built around one wood-fired oven.", "Cooking"},
+	{"d6f81a35-70be-419c-825d-e834a06f71b5", "The Long Tide", "Two sisters run a lighthouse through the storm of the century.", "Fiction"},
+}
+
+const demoShelf = "e7092b46-81cf-42ad-936e-f945b1708c26"
+
+// kryoStr encodes s the way Kryo writes a UTF-8 string: a varint of len+1 flagged 0x80, then the text.
+func kryoStr(s string) []byte {
+	v := utf8.RuneCountInString(s) + 1
+	b := []byte{0x80 | byte(v&0x3f)}
+	if v >>= 6; v > 0 {
+		b[0] |= 0x40
+		for v >= 0x80 {
+			b = append(b, byte(v)|0x80)
+			v >>= 7
+		}
+		b = append(b, byte(v))
+	}
+	return append(b, s...)
+}
+
+// kryoClass encodes a class name as Kryo ASCII, marking the last character with the high bit.
+func kryoClass(name string) []byte {
+	b := append([]byte{0x01, 0x00}, name...)
+	b[len(b)-1] |= 0x80
+	return append(b, 0x01, 0x00)
+}
+
+// gzipBytes compresses b with gzip.
+func gzipBytes(b []byte) []byte {
+	var buf bytes.Buffer
+	w := newGzipWriter(&buf)
+	if _, err := w.Write(b); err != nil {
+		logFatalf("gzip write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		logFatalf("gzip close failed: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// demoBookPayload builds the Kryo-style bytes for one book.
+func demoBookPayload(bk demoBook) []byte {
+	b := kryoClass("com.example.library.dto.BookDto")
+	for _, s := range []string{bk.id, bk.title, bk.blurb, "https://cdn.example.com/covers/" + bk.id[:8] + ".jpg", bk.genre} {
+		b = append(append(b, kryoStr(s)...), 0x01)
+	}
+	return b
+}
+
+// seedGzipKryo stores gzip-compressed Kryo-style values: a catalog snapshot string and a per-shelf hash.
+func seedGzipKryo(ctx context.Context, rdb redis.Cmdable) {
+	snapshot := append(kryoStr("48213"), 0x01)
+	snapshot = append(snapshot, kryoClass("com.example.library.dto.ShelfDto")...)
+	snapshot = append(append(snapshot, kryoStr(demoShelf)...), 0x01)
+	genres := kryoClass("com.example.library.dto.GenreDto")
+	seen := map[string]bool{}
+	for _, bk := range demoBooks {
+		snapshot = append(snapshot, demoBookPayload(bk)...)
+		if !seen[bk.genre] {
+			seen[bk.genre] = true
+			genres = append(append(genres, kryoStr(bk.genre)...), 0x01)
+		}
+	}
+	must(rdb.Set(ctx, "library:v1:catalog:"+demoShelf, gzipBytes(snapshot), 0))
+
+	fields := []any{"genres", gzipBytes(genres)}
+	for _, bk := range demoBooks {
+		fields = append(fields, "book:"+bk.id, gzipBytes(demoBookPayload(bk)))
+	}
+	must(rdb.HSet(ctx, "library:v1:shelf:"+demoShelf, fields...))
+	fmt.Printf("  gzip+kryo:    2 keys (%d books)\n", len(demoBooks))
+}
+
 func hasJSONModule(ctx context.Context, rdb redis.Cmdable) bool {
 	// Probe with a throwaway key to see if JSON.SET is available
 	pipe := rdb.Pipeline()
@@ -432,6 +520,7 @@ var (
 	logFatalf         = log.Fatalf
 	makeClusterClient = newClusterClient
 	checkJSON         = hasJSONModule
+	newGzipWriter     = func(w io.Writer) io.WriteCloser { return gzip.NewWriter(w) }
 )
 
 func must(cmd interface{ Err() error }) {

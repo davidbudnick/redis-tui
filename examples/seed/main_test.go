@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -180,6 +182,66 @@ func TestSeedProtobuf(t *testing.T) {
 	}
 	if !strings.Contains(got.Text, "menu-id") {
 		t.Errorf("decoded menu missing menu-id:\n%s", got.Text)
+	}
+}
+
+func TestSeedGzipKryo(t *testing.T) {
+	mr, rdb := setupMiniRedis(t)
+	seedGzipKryo(context.Background(), rdb)
+
+	raw, err := mr.Get("library:v1:catalog:" + demoShelf)
+	if err != nil {
+		t.Fatalf("get catalog: %v", err)
+	}
+	got, ok := decode.TryBinary([]byte(raw))
+	if !ok || got.Format != "gzip+binary" {
+		t.Fatalf("catalog format = %q ok=%v, want gzip+binary", got.Format, ok)
+	}
+	for _, want := range []string{"48213", "BookDto", "The Glass Orchard", "a greenhouse", "aurora – charted across"} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("catalog missing %q:\n%s", want, got.Text)
+		}
+	}
+	field := mr.HGet("library:v1:shelf:"+demoShelf, "book:"+demoBooks[0].id)
+	if summary, ok := decode.Summary([]byte(field)); !ok || !strings.Contains(summary, "The Glass Orchard") {
+		t.Errorf("item summary = %q ok=%v", summary, ok)
+	}
+}
+
+func TestKryoStr(t *testing.T) {
+	if got := kryoStr("abc"); string(got) != "\x84abc" {
+		t.Errorf("short = %q", got)
+	}
+	long := strings.Repeat("x", 300)
+	if got := kryoStr(long); got[0] != 0xed || got[1] != 0x04 || got[2] != 'x' {
+		t.Errorf("long header = % x", got[:3])
+	}
+	if got := kryoStr(strings.Repeat("x", 9000)); got[0] != 0xe9 || got[1] != 0x8c || got[2] != 0x01 {
+		t.Errorf("huge header = % x", got[:3])
+	}
+	if got := kryoStr(strings.Repeat("x", 200)); got[0] != 0xc9 || got[1] != 0x03 {
+		t.Errorf("medium header = % x", got[:2])
+	}
+}
+
+type failingWriter struct{ failWrite bool }
+
+func (f failingWriter) Write(p []byte) (int, error) {
+	if f.failWrite {
+		return 0, errors.New("write failed")
+	}
+	return len(p), nil
+}
+
+func (failingWriter) Close() error { return errors.New("close failed") }
+
+func TestGzipBytes_Errors(t *testing.T) {
+	withFatalTrap(t)
+	orig := newGzipWriter
+	t.Cleanup(func() { newGzipWriter = orig })
+	for _, fw := range []failingWriter{{failWrite: true}, {}} {
+		newGzipWriter = func(io.Writer) io.WriteCloser { return fw }
+		expectPanic(t, func() { gzipBytes([]byte("x")) })
 	}
 }
 
