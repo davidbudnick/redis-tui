@@ -27,7 +27,7 @@ func (m Model) buildPreviewPanel(width int) string {
 
 	// Key name (with word wrap for long keys)
 	b.WriteString(keyStyle.Render("Key: "))
-	keyName := selectedKey.Key
+	keyName := escapeControl(selectedKey.Key)
 	if width > 12 && len(keyName) > width-6 {
 		keyName = keyName[:width-9] + "..."
 	}
@@ -144,7 +144,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more items", len(m.PreviewValue.ListValue)-i)))
 				break
 			}
-			val := v
+			val := escapeControl(v)
 			if len(val) > maxWidth-8 {
 				val = val[:maxWidth-11] + "..."
 			}
@@ -164,7 +164,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(m.PreviewValue.SetValue)-i)))
 				break
 			}
-			val := v
+			val := escapeControl(v)
 			if len(val) > maxWidth-4 {
 				val = val[:maxWidth-7] + "..."
 			}
@@ -183,7 +183,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(m.PreviewValue.ZSetValue)-i)))
 				break
 			}
-			member := v.Member
+			member := escapeControl(v.Member)
 			if len(member) > maxWidth-12 {
 				member = member[:maxWidth-15] + "..."
 			}
@@ -214,7 +214,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			v := m.PreviewValue.HashValue[k]
 
 			// Truncate key and value
-			displayKey := k
+			displayKey := escapeControl(k)
 			if len(displayKey) > 15 {
 				displayKey = displayKey[:12] + "..."
 			}
@@ -223,7 +223,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			if maxValLen < 10 {
 				maxValLen = 10
 			}
-			displayVal := v
+			displayVal := escapeControl(v)
 			if len(displayVal) > maxValLen {
 				displayVal = displayVal[:maxValLen-3] + "..."
 			}
@@ -253,7 +253,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			for k, v := range entry.Fields {
 				fields = append(fields, fmt.Sprintf("%s=%v", k, v))
 			}
-			fieldStr := strings.Join(fields, ", ")
+			fieldStr := escapeControl(strings.Join(fields, ", "))
 			if len(fieldStr) > maxWidth-20 {
 				fieldStr = fieldStr[:maxWidth-23] + "..."
 			}
@@ -340,7 +340,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(m.PreviewValue.GeoValue)-i)))
 				break
 			}
-			name := g.Name
+			name := escapeControl(g.Name)
 			if len(name) > maxWidth-25 {
 				name = name[:maxWidth-28] + "..."
 			}
