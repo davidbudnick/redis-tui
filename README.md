@@ -35,21 +35,35 @@ Browse the keyspace with type and TTL columns. Selecting a key loads a **bounded
 
 ### Live Preview Panel
 
-Hashes, lists, JSON strings, and other types render in the side panel as you move with `j`/`k`.
+The preview uses the same layout as the key detail view: key, type, TTL, and size up top, then the decoded value. It follows your selection as you move with `j`/`k`.
 
 ![Key preview](docs/keys-preview.png)
 
-### Protobuf & s2 Decoding
+### gzip, Kryo, Protobuf & s2 Decoding
 
-Raw protobuf and **s2-compressed** protobuf binary strings are detected and pretty-printed schema-less in preview and detail.
+Binary values are decoded instead of printed as garbage. gzip payloads are decompressed; Java/Kryo object graphs are rendered as class names with their strings and IDs grouped beneath them; raw and **s2-compressed** protobuf is pretty-printed schema-less. Hashes whose fields hold gzip payloads are decoded field by field.
+
+![gzip hash preview](docs/gzip.png)
 
 ![Protobuf s2 preview](docs/protobuf.png)
 
 ### Key Detail
 
-Open any key for syntax-highlighted JSON, decoded protobuf, collection members, and edit/delete actions.
+Open any key for the full decoded value with a header showing type, TTL, memory, and the payload's format and size. Long text word-wraps, IDs and class names are colored, and the cursor only moves through data.
 
 ![Key detail](docs/detail.png)
+
+### Grouped Keys
+
+Press `z` to fold the key list into a prefix tree (`api` › `v1` › `auth`) with key counts per group. The delimiter is detected from your keys (`:`, `/`, `|`, `#`, `.`) and `s` cycles through it.
+
+![Grouped keys](docs/groups.png)
+
+### Searchable Commands
+
+Press `?` and type to filter every keybinding by key, description, or section.
+
+![Command search](docs/help.png)
 
 ## Features
 
@@ -59,8 +73,11 @@ Open any key for syntax-highlighted JSON, decoded protobuf, collection members, 
 - **Bounded previews** — the preview panel fetches at most 100 items / 64 KB per key (marked "(preview — N total)" when truncated), so browsing huge keys never blocks the Redis server
 - **All data types** — strings, lists, sets, sorted sets, hashes, streams, JSON (RedisJSON), HyperLogLog, bitmaps, geospatial, and protobuf
 - **Protobuf decoding** — binary string values that are raw protobuf or **s2-compressed** protobuf (`github.com/klauspost/compress/s2`) are detected and pretty-printed schema-less (field numbers, nested messages, strings) in the detail and preview panels
+- **gzip and Kryo decoding** — gzip values (strings and hash fields) are decompressed and shown as text, protobuf, or the strings of a Java/Kryo object graph grouped under their class names; binary bytes anywhere in key names or values are escaped, never written raw to the terminal
 - **Inline value editor** for editing string and JSON values
-- **Tree view** for hierarchical key navigation
+- **Grouped key view** — `z` folds keys into a collapsible prefix tree with counts; the delimiter is auto-detected and `s` cycles `:` `/` `|` `#` `.` `-` `_`
+- **Searchable command list** — `?` opens every keybinding with type-to-filter search
+- **Calm live updates** — keyspace events count changes in the title (`3 changed · r:refresh`) instead of reloading the list under you
 - **Favorites and recent keys** for quick access
 - **Key templates** for creating keys from predefined structures
 - **Value history** — view and restore previous values
@@ -233,7 +250,7 @@ rm -f $(go env GOPATH)/bin/redis-tui
 | Key      | Action           | Key        | Action           |
 | -------- | ---------------- | ---------- | ---------------- |
 | `q`      | Quit / Go back   | `Ctrl+U/D` | Page up/down     |
-| `?`      | Show help        | `g/G`      | Go to top/bottom |
+| `?`      | Search commands  | `g/G`      | Go to top/bottom |
 | `j/k`    | Navigate up/down | `home/end` | Go to top/bottom |
 | `Ctrl+C` | Force quit       |            |                  |
 
@@ -253,7 +270,7 @@ rm -f $(go env GOPATH)/bin/redis-tui
 | `a/n`                | Add new key             | `B`      | Bulk delete            |
 | `d/delete/backspace` | Delete key              | `T`      | Batch set TTL          |
 | `r`                  | Refresh keys            | `F`      | View favorites         |
-| `l`                  | Load more keys          | `W`      | Tree view              |
+| `l`                  | Load more keys          | `z`      | Group keys by prefix   |
 | `/`                  | Filter by pattern       | `Ctrl+R` | Regex search           |
 | `s/S`                | Sort / Toggle direction | `Ctrl+F` | Fuzzy search           |
 | `v`                  | Search by value         | `Ctrl+H` | Recent keys            |
@@ -266,6 +283,14 @@ rm -f $(go env GOPATH)/bin/redis-tui
 | `L`                  | View slow log           | `K`      | Compare keys           |
 | `E`                  | Execute Lua script      | `P`      | Key templates          |
 | `Ctrl+G`             | Redis config            |          |                        |
+
+### Grouped Keys (`z`)
+
+| Key             | Action                         | Key   | Action                 |
+| --------------- | ------------------------------ | ----- | ---------------------- |
+| `Enter/Space`   | Open/close group, or open key  | `s`   | Cycle delimiter        |
+| `←/→` or `h`    | Close/open group; `←` to parent | `g/G` | Go to top/bottom       |
+| `z/esc`         | Back to the flat list          | `j/k` | Navigate rows          |
 
 ### Key Detail Screen
 
@@ -503,6 +528,17 @@ make release
 
 # Create a snapshot release (no publish)
 make snapshot
+```
+
+### Recording the README media
+
+The GIF and screenshots are [VHS](https://github.com/charmbracelet/vhs) tapes run against the seeded standalone instance on `localhost:6379`:
+
+```bash
+go run ./examples/seed -flush
+make build
+vhs docs/screenshots.tape   # docs/*.png
+vhs docs/demo.tape          # docs/main.gif
 ```
 
 ## License
