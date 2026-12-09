@@ -18,8 +18,8 @@ func createVimEditor(content string, width, height int, fileName string) *editor
 }
 
 const (
-	previewPrefetch = 10
-	previewCacheMax = 128
+	previewPrefetch   = 3
+	previewCacheBytes = 8 << 20
 )
 
 // cachedPreview is a fetched key preview with its pre-rendered body.
@@ -38,16 +38,16 @@ func (m *Model) selectKeyPreview() tea.Cmd {
 		m.previewInflight = map[string]bool{}
 	}
 	key := m.Keys[m.SelectedKeyIdx].Key
+	var cmds []tea.Cmd
 	if c, ok := m.previewCache[key]; ok {
 		m.PreviewKey, m.PreviewValue, m.PreviewRendered = key, c.value, c.rendered
+	} else {
+		cmds = append(cmds, m.loadPreview(key))
 	}
-	cmds := []tea.Cmd{m.loadPreview(key)}
 	lo, hi := max(m.SelectedKeyIdx-previewPrefetch, 0), min(m.SelectedKeyIdx+previewPrefetch, len(m.Keys)-1)
 	for i := lo; i <= hi; i++ {
-		if k := m.Keys[i].Key; k != key {
-			if _, ok := m.previewCache[k]; !ok {
-				cmds = append(cmds, m.loadPreview(k))
-			}
+		if _, ok := m.previewCache[m.Keys[i].Key]; !ok && i != m.SelectedKeyIdx {
+			cmds = append(cmds, m.loadPreview(m.Keys[i].Key))
 		}
 	}
 	return tea.Batch(cmds...)
@@ -487,12 +487,16 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.DetailCursor = m.detailLastLine()
 		m.syncDetailScroll()
 	case "esc", "backspace":
+		if m.CurrentKey != nil {
+			delete(m.previewCache, m.CurrentKey.Key)
+		}
 		m.Screen = types.ScreenKeys
 		m.CurrentKey = nil
 		m.SelectedItemIdx = 0
 		m.DetailScroll = 0
 		m.DetailCursor = 0
 		m.WatchActive = false
+		return m, m.selectKeyPreview()
 	}
 	return m, nil
 }

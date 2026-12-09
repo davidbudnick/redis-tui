@@ -256,12 +256,14 @@ func TestSelectKeyPreview(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 1)
 		m.selectKeyPreview()
-		for i := range previewCacheMax {
+		for i := range 3 {
 			m.previewCache[strconv.Itoa(i)] = cachedPreview{}
 		}
-		result, _ := m.Update(types.KeyPreviewLoadedMsg{Key: "a"})
-		if n := len(result.(Model).previewCache); n != 1 {
-			t.Errorf("expected cache reset to 1 entry, got %d", n)
+		m.previewBytes = previewCacheBytes
+		result, _ := m.Update(types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"})
+		got := result.(Model)
+		if len(got.previewCache) != 1 || got.previewBytes != 2 {
+			t.Errorf("expected reset to 1 entry of 2 bytes, got %d entries, %d bytes", len(got.previewCache), got.previewBytes)
 		}
 	})
 }
@@ -1053,6 +1055,19 @@ func TestHandleKeyDetailScreen(t *testing.T) {
 		}
 		if model.CurrentKey != nil {
 			t.Error("expected CurrentKey cleared")
+		}
+	})
+	t.Run("esc drops the stale cached preview", func(t *testing.T) {
+		m, _ := newModelWithKey(t, types.KeyTypeString)
+		m.Keys = []types.RedisKey{*m.CurrentKey}
+		m.previewCache = map[string]cachedPreview{m.CurrentKey.Key: {}}
+		m.previewInflight = map[string]bool{}
+		_, cmd := m.handleKeyDetailScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
+		if len(m.previewCache) != 0 {
+			t.Error("expected cached preview dropped")
+		}
+		if cmd == nil {
+			t.Error("expected preview reload")
 		}
 	})
 }

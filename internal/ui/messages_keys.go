@@ -21,6 +21,7 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 			m.Keys = msg.Keys
 			m.SelectedKeyIdx = 0
 			clear(m.previewCache)
+			m.previewBytes = 0
 		} else {
 			m.Keys = append(m.Keys, msg.Keys...)
 		}
@@ -57,10 +58,12 @@ func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Mod
 		msg.Rendered = renderPreview(msg.Value)
 	}
 	if msg.Err == nil && m.previewCache != nil {
-		if len(m.previewCache) >= previewCacheMax {
+		if m.previewBytes+len(msg.Rendered) > previewCacheBytes {
 			clear(m.previewCache)
+			m.previewBytes = 0
 		}
 		m.previewCache[msg.Key] = cachedPreview{value: msg.Value, rendered: msg.Rendered}
+		m.previewBytes += len(msg.Rendered)
 	}
 	if msg.Err != nil {
 		slog.Error("Failed to load key preview", "key", msg.Key, "error", msg.Err)
