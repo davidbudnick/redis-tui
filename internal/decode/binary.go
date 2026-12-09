@@ -58,7 +58,7 @@ func TryBinary(raw []byte) (Result, bool) {
 		}
 	}
 
-	if text, ok := formatProtobuf(raw); ok {
+	if text, ok := formatProtobuf(raw); ok && !isPrintableUTF8(raw) {
 		return Result{
 			Format:      "protobuf",
 			Text:        text,
@@ -83,7 +83,7 @@ func LooksLikeProtobuf(raw []byte) bool {
 			return true
 		}
 	}
-	return isValidProtobuf(raw)
+	return !isPrintableUTF8(raw) && isValidProtobuf(raw)
 }
 
 // isValidProtobuf walks the full wire payload; every field must parse cleanly.
