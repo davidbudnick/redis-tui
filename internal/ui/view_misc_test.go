@@ -437,7 +437,7 @@ func TestViewHelp(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		m.helpQuery = "ttl"
 		out := m.viewHelp()
-		if !strings.Contains(out, "2 of 56") || !strings.Contains(out, "Batch set TTL") || strings.Contains(out, "Add key") {
+		if !strings.Contains(out, "2 of 57") || !strings.Contains(out, "Batch set TTL") || strings.Contains(out, "Add key") {
 			t.Errorf("filtered help wrong:\n%s", out)
 		}
 	})

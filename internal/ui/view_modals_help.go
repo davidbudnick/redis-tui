@@ -42,6 +42,7 @@ var helpSections = []helpSection{
 		{"r", "Refresh keys"},
 		{"l", "Load more keys"},
 		{"/", "Filter by pattern"},
+		{"z", "Group keys by prefix (s changes separator)"},
 		{"y", "Copy key name"},
 		{"s/S", "Sort / Toggle direction"},
 		{"v", "Search by value"},

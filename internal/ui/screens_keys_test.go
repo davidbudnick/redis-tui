@@ -133,22 +133,22 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 			t.Error("expected nil cmd")
 		}
 	})
-	t.Run("home", func(t *testing.T) {
+	t.Run("g home", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 5)
 		m.SelectedKeyIdx = 3
-		result, cmd := m.handleKeysScreen(tea.KeyPressMsg{Code: tea.KeyHome})
+		result, cmd := m.handleKeysScreen(keyMsg('g'))
 		model := result.(Model)
 		if model.SelectedKeyIdx != 0 {
 			t.Errorf("expected 0, got %d", model.SelectedKeyIdx)
 		}
 		assertPreviewDebounce(t, cmd, 1, "a")
 	})
-	t.Run("g home", func(t *testing.T) {
+	t.Run("home", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 5)
 		m.SelectedKeyIdx = 3
-		result, cmd := m.handleKeysScreen(keyMsg('g'))
+		result, cmd := m.handleKeysScreen(tea.KeyPressMsg{Code: tea.KeyHome})
 		model := result.(Model)
 		if model.SelectedKeyIdx != 0 {
 			t.Errorf("expected 0, got %d", model.SelectedKeyIdx)

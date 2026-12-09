@@ -44,6 +44,10 @@ type Model struct {
 	keyChanges        int
 	helpQuery         string
 	helpCursor        int
+	groupView         bool
+	groupSep          string
+	groupOpen         map[string]bool
+	groupIdx          int
 	Loading           bool
 	ConfirmType       string
 	ConfirmData       any

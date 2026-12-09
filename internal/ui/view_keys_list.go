@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
 func (m Model) viewKeys() string {
@@ -48,7 +49,11 @@ func (m Model) viewKeys() string {
 
 	pageInfo := dimStyle.Render(m.keysPageInfo())
 	status := m.getStatusBar()
-	helpText := helpStyle.Render("j/k:nav  enter:view  a:add  d:del  /:filter  r:refresh  l:more  O:logs  i:info  q:back")
+	help := "j/k:nav  enter:view  z:group  a:add  d:del  /:filter  r:refresh  l:more  O:logs  q:back"
+	if m.groupView {
+		help = "j/k:nav  enter:open/fold  ←/→:fold  s:separator  z:list  /:filter  r:refresh  l:more  q:back"
+	}
+	helpText := helpStyle.Render(help)
 	if lipgloss.Width(pageInfo)+lipgloss.Width(helpText)+statusReserve > m.Width-2 {
 		helpText = helpStyle.Render("?:commands")
 	}
@@ -197,16 +202,27 @@ func (m Model) viewKeysListOnly() string {
 
 // keysWindow returns the clamped selection and the visible key range for the split view.
 func (m Model) keysWindow() (selectedIdx, startIdx, endIdx int) {
-	maxVisible := max(m.Height-5, 5)
-	selectedIdx = min(max(m.SelectedKeyIdx, 0), max(len(m.Keys)-1, 0))
+	return windowRange(m.SelectedKeyIdx, len(m.Keys), max(m.Height-5, 5))
+}
+
+// windowRange clamps sel to n rows and returns the maxVisible-row range that keeps it on screen.
+func windowRange(sel, n, maxVisible int) (selectedIdx, startIdx, endIdx int) {
+	selectedIdx = min(max(sel, 0), max(n-1, 0))
 	startIdx = max(selectedIdx-maxVisible+1, 0)
-	endIdx = min(startIdx+maxVisible, len(m.Keys))
+	endIdx = min(startIdx+maxVisible, n)
 	startIdx = max(min(startIdx, endIdx-maxVisible), 0)
 	return selectedIdx, startIdx, endIdx
 }
 
 // keysPageInfo describes the visible key range, or is empty when every key fits.
 func (m Model) keysPageInfo() string {
+	if m.groupView {
+		info := fmt.Sprintf("grouped by %q", m.groupSep)
+		if m.KeyCursor > 0 {
+			info += " • l:more"
+		}
+		return info
+	}
 	_, startIdx, endIdx := m.keysWindow()
 	if endIdx-startIdx >= len(m.Keys) && m.KeyCursor == 0 {
 		return ""
@@ -278,6 +294,11 @@ func (m Model) buildKeysListPanel(width int) string {
 	b.WriteString(dimStyle.Render(strings.Repeat("─", width)))
 	b.WriteString("\n")
 
+	if m.groupView {
+		b.WriteString(m.buildGroupRows(keyWidth, typeWidth))
+		return b.String()
+	}
+
 	selectedIdx, startIdx, endIdx := m.keysWindow()
 
 	// Render keys
@@ -290,20 +311,7 @@ func (m Model) buildKeysListPanel(width int) string {
 			keyName = keyName[:keyWidth-3] + "..."
 		}
 
-		// Format TTL
-		ttlStr := "∞"
-		if key.TTL > 0 {
-			seconds := int(key.TTL.Seconds() + 0.5)
-			if seconds < 60 {
-				ttlStr = fmt.Sprintf("%ds", seconds)
-			} else if seconds < 3600 {
-				ttlStr = fmt.Sprintf("%dm", seconds/60)
-			} else {
-				ttlStr = fmt.Sprintf("%dh", seconds/3600)
-			}
-		} else if key.TTL == -2 {
-			ttlStr = "exp"
-		}
+		ttlStr := shortTTL(key)
 
 		if i == selectedIdx {
 			// Selected row - highlight entire row
@@ -333,4 +341,20 @@ func (m Model) buildKeysListPanel(width int) string {
 	}
 
 	return b.String()
+}
+
+// shortTTL formats a key's TTL for the list column.
+func shortTTL(key types.RedisKey) string {
+	if key.TTL > 0 {
+		seconds := int(key.TTL.Seconds() + 0.5)
+		if seconds < 60 {
+			return fmt.Sprintf("%ds", seconds)
+		} else if seconds < 3600 {
+			return fmt.Sprintf("%dm", seconds/60)
+		}
+		return fmt.Sprintf("%dh", seconds/3600)
+	} else if key.TTL == -2 {
+		return "exp"
+	}
+	return "∞"
 }
