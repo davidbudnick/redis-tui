@@ -1,4 +1,4 @@
-# Static README screenshots — key browser, protobuf decode, key detail
+# Static README screenshots — key browser, decoded previews, key detail, grouped keys, help
 Require ./bin/redis-tui
 
 Set Shell "zsh"
@@ -53,19 +53,58 @@ Enter
 Sleep 2s
 Screenshot docs/protobuf.png
 
-# --- Key detail: JSON value ---
+# --- Key browser: gzip-compressed Kryo hash preview ---
 Type "/"
 Sleep 0.2s
 Backspace 20
-Type "json:user"
+Type "library:"
 Sleep 0.3s
 Enter
+Sleep 1.8s
+Down
 Sleep 1.5s
+Screenshot docs/gzip.png
+
+# --- Key detail: decoded gzip payload ---
+Up
+Sleep 1s
 Enter
 Sleep 2s
 Screenshot docs/detail.png
-
 Escape
+Sleep 1s
+
+# --- Grouped keys ---
+Type "/"
+Sleep 0.2s
+Backspace 20
+Enter
+Sleep 1.8s
+Type "z"
+Sleep 0.8s
+Enter
+Sleep 0.6s
+Down
+Sleep 0.4s
+Enter
+Sleep 0.6s
+Down
+Sleep 0.4s
+Enter
+Sleep 0.6s
+Down
+Sleep 1.2s
+Screenshot docs/groups.png
+Type "z"
 Sleep 0.5s
+
+# --- Searchable command list ---
+Type "?"
+Sleep 0.8s
+Type "ttl"
+Sleep 1s
+Screenshot docs/help.png
+Escape
+Sleep 0.3s
 Escape
 Sleep 0.3s

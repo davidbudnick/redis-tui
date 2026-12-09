@@ -1,4 +1,4 @@
-# Redis TUI Demo — key browser, previews, protobuf, and detail
+# Redis TUI Demo — key browser, decoded previews, key detail, grouped keys, and help search
 Output "docs/main.gif"
 
 Require ./bin/redis-tui
@@ -31,7 +31,15 @@ Sleep 2s
 Enter
 Sleep 2.5s
 
-# Browse with hash preview
+# Browse: the preview follows the selection
+Down
+Sleep 0.8s
+Down
+Sleep 0.8s
+Down
+Sleep 1.2s
+
+# Hash preview
 Type "/"
 Sleep 0.3s
 Type "user:"
@@ -39,55 +47,65 @@ Sleep 0.4s
 Enter
 Sleep 2s
 Down
-Sleep 0.8s
-Down
-Sleep 1.2s
+Sleep 1.5s
 
-# Open hash detail
+# gzip-compressed Kryo payload: decoded preview, then key detail
+Type "/"
+Sleep 0.3s
+Backspace 10
+Type "library:"
+Sleep 0.4s
 Enter
 Sleep 2.5s
+Enter
+Sleep 2s
+Down 6
+Sleep 1.5s
 Escape
 Sleep 1s
 
-# Filter to s2-compressed protobuf
+# Hash whose fields are gzip payloads
+Down
+Sleep 2.5s
+
+# s2-compressed protobuf
 Type "/"
 Sleep 0.3s
 Backspace 10
 Type "pb:s2"
 Sleep 0.4s
 Enter
-Sleep 2s
-Down
-Sleep 1.2s
-
-# Open protobuf detail (decoded view)
-Enter
-Sleep 3s
-Escape
-Sleep 1s
-
-# JSON string preview + detail
-Type "/"
-Sleep 0.3s
-Backspace 10
-Type "json:"
-Sleep 0.4s
-Enter
-Sleep 2s
-Enter
 Sleep 2.5s
-Escape
-Sleep 1s
 
-# Clear filter and show full key list
+# Clear the filter, then group keys by prefix
 Type "/"
 Sleep 0.3s
 Backspace 10
 Enter
 Sleep 2s
+Type "z"
+Sleep 1.5s
+Enter
+Sleep 1s
+Down
+Sleep 0.6s
+Enter
+Sleep 1s
+Down
+Sleep 0.6s
+Enter
+Sleep 1s
+Down
+Sleep 1.5s
+Type "z"
+Sleep 1s
 
-# Tree view for hierarchical keys
-Type "T"
-Sleep 3s
+# Searchable command list
+Type "?"
+Sleep 1s
+Type "ttl"
+Sleep 2s
+Escape
+Sleep 0.5s
 Escape
 Sleep 1s
