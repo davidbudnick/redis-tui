@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,33 @@ func TestHandleKeyPreviewLoadedMsg(t *testing.T) {
 			t.Errorf("expected no preview update, got %q", model.PreviewKey)
 		}
 	})
+}
+
+func TestHashPreview(t *testing.T) {
+	v := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{}}
+	for i := range 10 {
+		v.HashValue[strconv.Itoa(i)] = "a\nb\nc"
+	}
+	got := strings.Split(hashPreview(v, 6), "\n")
+	if len(got) != 6 || got[0] != "◆ 0:" || got[5] != "… 8 more fields" {
+		t.Errorf("expected 5 lines of fields 0-1 then a count of 8, got %q", got)
+	}
+	if all := hashPreview(v, 100); strings.Contains(all, "more fields") || strings.Count(all, "◆") != 10 {
+		t.Errorf("expected every field when lines suffice, got %q", all)
+	}
+}
+
+func TestPreviewSize(t *testing.T) {
+	v := types.RedisValue{
+		StringValue: "ab",
+		HashValue:   map[string]string{"k": "vv"},
+		ListValue:   []string{"abc"},
+		SetValue:    []string{"d"},
+		ZSetValue:   []types.ZSetMember{{Member: "ee"}},
+	}
+	if got := previewSize(v, "xyz"); got != 3+2+3+3+1+2 {
+		t.Errorf("expected 14 bytes, got %d", got)
+	}
 }
 
 func TestHandleKeyDeletedMsg(t *testing.T) {
