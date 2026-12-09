@@ -376,6 +376,10 @@ func colorizeProtobufLine(line string) string {
 		return metaDimStyle.Render(line)
 	case rest == "{" || rest == "}":
 		return indent + bracketStyle.Render(rest)
+	case indentLen == 0 && rest[0] >= 'A' && rest[0] <= 'Z' && !strings.ContainsAny(rest, " :"):
+		return keyStyle.Render(rest)
+	case decode.IsID(strings.TrimSuffix(rest, "…")):
+		return indent + dimStyle.Render(rest)
 	}
 
 	colon := strings.IndexByte(rest, ':')

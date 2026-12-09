@@ -44,14 +44,22 @@ func Summary(raw []byte) (string, bool) {
 	if isPrintableUTF8(inflated) {
 		return string(inflated), true
 	}
-	parts := extractStrings(inflated, maxSummaryBytes)
-	kept := parts[:0]
-	for _, p := range parts {
-		if !isClassName(p) {
-			kept = append(kept, p)
+	var text, ids []string
+	seen := map[string]bool{}
+	for _, p := range extractStrings(inflated, maxSummaryBytes) {
+		switch {
+		case seen[p], isClassName(p):
+		case IsID(p), strings.Contains(p, "://"):
+			ids = append(ids, p)
+		default:
+			text = append(text, p)
 		}
+		seen[p] = true
 	}
-	return strings.Join(kept, " · "), true
+	if len(text) == 0 {
+		text = ids
+	}
+	return strings.Join(text, " · "), true
 }
 
 // isGzip reports whether raw starts with the gzip magic bytes.
@@ -76,7 +84,10 @@ func gunzip(raw []byte, limit int64) ([]byte, bool) {
 // groupStrings renders each serialized object as its short class name followed by its indented values.
 func groupStrings(parts []string) string {
 	var b strings.Builder
-	for _, p := range parts {
+	for i, p := range parts {
+		if i > 0 && p == parts[i-1] {
+			continue
+		}
 		if isClassName(p) {
 			if b.Len() > 0 {
 				b.WriteString("\n")
@@ -121,12 +132,44 @@ func extractStrings(b []byte, limit int) []string {
 			i += size
 			continue
 		}
-		if c >= 0xa0 && c < 0xff && len(cur) > 0 {
-			cur = append(cur, c&0x7f)
+		if c >= 0x80 {
+			// Kryo prefixes a string with 0x80|(len+1), or marks the last char of an ASCII string with the high bit.
+			if l := int(c&0x7f) - 1; l >= minStringRun && asciiRun(b[i+1:]) >= l {
+				flush()
+				cur = append(cur, b[i+1:i+1+l]...)
+				flush()
+				i += 1 + l
+				continue
+			}
+			if c >= 0xa0 && c < 0xff && len(cur) > 0 {
+				cur = append(cur, c&0x7f)
+			}
 		}
 		flush()
 		i++
 	}
 	flush()
 	return out
+}
+
+// asciiRun counts the printable ASCII bytes at the start of b.
+func asciiRun(b []byte) int {
+	n := 0
+	for n < len(b) && b[n] >= 0x20 && b[n] < 0x7f {
+		n++
+	}
+	return n
+}
+
+// IsID reports whether s is a bare identifier such as a UUID or number.
+func IsID(s string) bool {
+	if len(s) < 4 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
