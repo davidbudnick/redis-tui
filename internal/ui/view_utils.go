@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/davidbudnick/redis-tui/internal/decode"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -185,6 +186,14 @@ func escapeControl(s string) string {
 	return b.String()
 }
 
+// previewText renders a collection value on one line, decoding gzip payloads when possible.
+func previewText(s string) string {
+	if summary, ok := decode.Summary([]byte(s)); ok {
+		return escapeControl(summary)
+	}
+	return escapeControl(s)
+}
+
 // stringValueEditable reports whether a Redis string is safe to open in the text editor.
 func stringValueEditable(s string) bool {
 	return utf8.ValidString(s)
@@ -194,6 +203,10 @@ func formatPossibleJSON(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) == 0 {
 		return s
+	}
+
+	if res, ok := decode.Gzip([]byte(s)); ok {
+		return fmt.Sprintf("(%s, %s → %s)\n%s", res.Format, formatBytes(int64(res.RawSize)), formatBytes(int64(res.DecodedSize)), formatPossibleJSON(res.Text))
 	}
 
 	// First, check if this is binary data

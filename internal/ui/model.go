@@ -41,6 +41,7 @@ type Model struct {
 	Err               error
 	StatusMsg         string
 	statusID          int
+	keyChanges        int
 	Loading           bool
 	ConfirmType       string
 	ConfirmData       any

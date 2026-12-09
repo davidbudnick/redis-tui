@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +101,23 @@ func TestPreviewHashEscapesBinary(t *testing.T) {
 	}
 	if !strings.Contains(out, `x\ny\x1b\xff`) {
 		t.Errorf("preview = %q, want escaped value", out)
+	}
+}
+
+func TestGzipValueRendering(t *testing.T) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write([]byte("\x01Widget\xf3\x00")); err != nil {
+		t.Fatalf("gzip write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("gzip close failed: %v", err)
+	}
+	if got := previewText(buf.String()); got != "Widgets" {
+		t.Errorf("previewText = %q", got)
+	}
+	if got := formatPossibleJSON(buf.String()); !strings.HasPrefix(got, "(gzip+binary,") || !strings.Contains(got, "Widgets") {
+		t.Errorf("formatPossibleJSON = %q", got)
 	}
 }
 

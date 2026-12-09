@@ -37,10 +37,14 @@ const (
 	wireFixed32 uint64 = 5
 )
 
-// TryBinary attempts s2 decompression then schema-less protobuf decoding.
+// TryBinary attempts gzip, then s2 decompression, then schema-less protobuf decoding.
 func TryBinary(raw []byte) (Result, bool) {
 	if len(raw) == 0 {
 		return Result{}, false
+	}
+
+	if res, ok := Gzip(raw); ok {
+		return res, true
 	}
 
 	if decompressed, err := s2.Decode(nil, raw); err == nil && len(decompressed) > 0 {
@@ -66,10 +70,13 @@ func TryBinary(raw []byte) (Result, bool) {
 	return Result{}, false
 }
 
-// LooksLikeProtobuf reports whether raw is s2-compressed or raw protobuf.
+// LooksLikeProtobuf reports whether raw is gzip, s2-compressed protobuf, or raw protobuf.
 func LooksLikeProtobuf(raw []byte) bool {
 	if len(raw) == 0 {
 		return false
+	}
+	if isGzip(raw) {
+		return true
 	}
 	if decompressed, err := s2.Decode(nil, raw); err == nil && len(decompressed) > 0 {
 		if isValidProtobuf(decompressed) {

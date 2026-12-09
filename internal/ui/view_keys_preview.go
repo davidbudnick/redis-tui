@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
@@ -144,7 +145,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more items", len(m.PreviewValue.ListValue)-i)))
 				break
 			}
-			val := escapeControl(v)
+			val := previewText(v)
 			if len(val) > maxWidth-8 {
 				val = val[:maxWidth-11] + "..."
 			}
@@ -164,7 +165,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(m.PreviewValue.SetValue)-i)))
 				break
 			}
-			val := escapeControl(v)
+			val := previewText(v)
 			if len(val) > maxWidth-4 {
 				val = val[:maxWidth-7] + "..."
 			}
@@ -183,7 +184,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... and %d more", len(m.PreviewValue.ZSetValue)-i)))
 				break
 			}
-			member := escapeControl(v.Member)
+			member := previewText(v.Member)
 			if len(member) > maxWidth-12 {
 				member = member[:maxWidth-15] + "..."
 			}
@@ -214,19 +215,9 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 			v := m.PreviewValue.HashValue[k]
 
 			// Truncate key and value
-			displayKey := escapeControl(k)
-			if len(displayKey) > 15 {
-				displayKey = displayKey[:12] + "..."
-			}
-
-			maxValLen := maxWidth - len(displayKey) - 5
-			if maxValLen < 10 {
-				maxValLen = 10
-			}
-			displayVal := escapeControl(v)
-			if len(displayVal) > maxValLen {
-				displayVal = displayVal[:maxValLen-3] + "..."
-			}
+			displayKey := truncateRunes(escapeControl(k), max(15, maxWidth/3))
+			maxValLen := max(10, maxWidth-utf8.RuneCountInString(displayKey)-2)
+			displayVal := truncateRunes(previewText(v), maxValLen)
 
 			fieldName := hashFieldStyle.Render(displayKey)
 			lines = append(lines, fmt.Sprintf("%s: %s", fieldName, normalStyle.Render(displayVal)))
@@ -306,10 +297,7 @@ func (m Model) formatPreviewValue(maxWidth, maxLines int) string {
 				lines = append(lines, dimStyle.Render(fmt.Sprintf("... (%d more lines)", len(valueLines)-i)))
 				break
 			}
-			if len(line) > maxWidth {
-				line = line[:maxWidth-3] + "..."
-			}
-			lines = append(lines, colorizeProtobufLine(line))
+			lines = append(lines, colorizeProtobufLine(truncateRunes(line, maxWidth)))
 		}
 
 	case types.KeyTypeBitmap:
