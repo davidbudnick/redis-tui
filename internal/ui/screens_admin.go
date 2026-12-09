@@ -11,10 +11,26 @@ import (
 func (m Model) handleHelpScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "enter", "?":
+		if msg.String() == "esc" && m.helpQuery != "" {
+			m.helpQuery, m.helpCursor = "", 0
+			return m, nil
+		}
 		if m.CurrentConn != nil {
 			m.Screen = types.ScreenKeys
 		} else {
 			m.Screen = types.ScreenConnections
+		}
+	case "up", "ctrl+p":
+		m.helpCursor = max(m.helpCursor-1, 0)
+	case "down", "ctrl+n":
+		m.helpCursor = min(m.helpCursor+1, max(len(helpRows(m.helpQuery))-1, 0))
+	case "backspace":
+		if r := []rune(m.helpQuery); len(r) > 0 {
+			m.helpQuery, m.helpCursor = string(r[:len(r)-1]), 0
+		}
+	default:
+		if msg.Text != "" {
+			m.helpQuery, m.helpCursor = m.helpQuery+msg.Text, 0
 		}
 	}
 	return m, nil

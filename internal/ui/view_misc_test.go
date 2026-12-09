@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -431,6 +432,29 @@ func TestViewHelp(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		m.Width = 60
 		assertNonEmpty(t, "narrow", m.viewHelp())
+	})
+	t.Run("filtered", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		m.helpQuery = "ttl"
+		out := m.viewHelp()
+		if !strings.Contains(out, "2 of 56") || !strings.Contains(out, "Batch set TTL") || strings.Contains(out, "Add key") {
+			t.Errorf("filtered help wrong:\n%s", out)
+		}
+	})
+	t.Run("no matches", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		m.helpQuery = "zzz"
+		if out := m.viewHelp(); !strings.Contains(out, `No commands match "zzz"`) {
+			t.Errorf("missing empty state:\n%s", out)
+		}
+	})
+	t.Run("scrolls to cursor", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		m.Height = 24
+		m.helpCursor = 55
+		if out := m.viewHelp(); !strings.Contains(out, "JSON path query") || strings.Contains(out, "Quit / Go back") {
+			t.Errorf("expected window at end of list:\n%s", out)
+		}
 	})
 }
 

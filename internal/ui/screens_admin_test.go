@@ -33,10 +33,47 @@ func TestHandleHelpScreen(t *testing.T) {
 		_, _ = m.handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyEnter})
 		_, _ = m.handleHelpScreen(keyMsg('?'))
 	})
-	t.Run("other key no-op", func(t *testing.T) {
+	t.Run("typing filters and moves cursor", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
-		_, _ = m.handleHelpScreen(keyMsg('x'))
+		m.Screen = types.ScreenHelp
+		var model tea.Model = m
+		for _, k := range []tea.KeyPressMsg{keyMsg('t'), keyMsg('t'), keyMsg('l'), {Code: tea.KeyDown}, {Code: tea.KeyDown}} {
+			model, _ = model.(Model).handleHelpScreen(k)
+		}
+		got := model.(Model)
+		if got.helpQuery != "ttl" || got.helpCursor != 1 {
+			t.Fatalf("query=%q cursor=%d, want ttl/1", got.helpQuery, got.helpCursor)
+		}
+		model, _ = got.handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyUp})
+		model, _ = model.(Model).handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		if got = model.(Model); got.helpQuery != "tt" || got.helpCursor != 0 {
+			t.Errorf("after up+backspace: query=%q cursor=%d", got.helpQuery, got.helpCursor)
+		}
+		model, _ = got.handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
+		if got = model.(Model); got.helpQuery != "" || got.Screen != types.ScreenHelp {
+			t.Errorf("esc with query should clear, not close: %q %v", got.helpQuery, got.Screen)
+		}
+		model, _ = got.handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		if model.(Model).helpQuery != "" {
+			t.Error("backspace on empty query should be a no-op")
+		}
 	})
+	t.Run("key without text no-op", func(t *testing.T) {
+		m, _, _ := newTestModel(t)
+		result, _ := m.handleHelpScreen(tea.KeyPressMsg{Code: tea.KeyF1})
+		if result.(Model).helpQuery != "" {
+			t.Error("expected no query change")
+		}
+	})
+}
+
+func TestHelpRows(t *testing.T) {
+	if got := helpRows("detail ttl"); len(got) != 1 || got[0].desc != "Set TTL" {
+		t.Errorf("helpRows(detail ttl) = %+v", got)
+	}
+	if got := helpRows("zzz"); len(got) != 0 {
+		t.Errorf("expected no rows, got %d", len(got))
+	}
 }
 
 func TestHandleServerInfoScreen(t *testing.T) {
