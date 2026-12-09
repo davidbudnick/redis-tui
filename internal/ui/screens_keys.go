@@ -17,16 +17,57 @@ func createVimEditor(content string, width, height int, fileName string) *editor
 	return editor.New(content, width, height, fileName)
 }
 
-func (m *Model) debounceKeyPreview() tea.Cmd {
+const (
+	previewPrefetch = 10
+	previewCacheMax = 128
+)
+
+// cachedPreview is a fetched key preview with its pre-rendered body.
+type cachedPreview struct {
+	value    types.RedisValue
+	rendered string
+}
+
+// selectKeyPreview shows the selected key's cached preview at once and fetches it and its uncached neighbors.
+func (m *Model) selectKeyPreview() tea.Cmd {
 	if len(m.Keys) == 0 || m.SelectedKeyIdx < 0 || m.SelectedKeyIdx >= len(m.Keys) {
 		return nil
 	}
-	m.PreviewSeq++
-	seq := m.PreviewSeq
+	if m.previewCache == nil {
+		m.previewCache = map[string]cachedPreview{}
+		m.previewInflight = map[string]bool{}
+	}
 	key := m.Keys[m.SelectedKeyIdx].Key
-	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
-		return types.PreviewDebounceMsg{Seq: seq, Key: key}
-	})
+	if c, ok := m.previewCache[key]; ok {
+		m.PreviewKey, m.PreviewValue, m.PreviewRendered = key, c.value, c.rendered
+	}
+	cmds := []tea.Cmd{m.loadPreview(key)}
+	lo, hi := max(m.SelectedKeyIdx-previewPrefetch, 0), min(m.SelectedKeyIdx+previewPrefetch, len(m.Keys)-1)
+	for i := lo; i <= hi; i++ {
+		if k := m.Keys[i].Key; k != key {
+			if _, ok := m.previewCache[k]; !ok {
+				cmds = append(cmds, m.loadPreview(k))
+			}
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// loadPreview fetches one key preview and renders it off the UI goroutine.
+func (m *Model) loadPreview(key string) tea.Cmd {
+	if m.previewInflight[key] {
+		return nil
+	}
+	m.previewInflight[key] = true
+	load := m.Cmds.LoadKeyPreview(key)
+	return func() tea.Msg {
+		msg := load()
+		if p, ok := msg.(types.KeyPreviewLoadedMsg); ok && p.Err == nil {
+			p.Rendered = renderPreview(p.Value)
+			return p
+		}
+		return msg
+	}
 }
 
 func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -74,19 +115,19 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		if m.SelectedKeyIdx > 0 {
 			m.SelectedKeyIdx--
-			return m, m.debounceKeyPreview()
+			return m, m.selectKeyPreview()
 		}
 	case "down", "j":
 		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys)-1 {
 			m.SelectedKeyIdx++
-			return m, m.debounceKeyPreview()
+			return m, m.selectKeyPreview()
 		}
 	case "pgup", "ctrl+u":
 		m.SelectedKeyIdx -= 10
 		if m.SelectedKeyIdx < 0 {
 			m.SelectedKeyIdx = 0
 		}
-		return m, m.debounceKeyPreview()
+		return m, m.selectKeyPreview()
 	case "pgdown", "ctrl+d":
 		if len(m.Keys) == 0 {
 			return m, nil
@@ -95,16 +136,16 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.SelectedKeyIdx >= len(m.Keys) {
 			m.SelectedKeyIdx = len(m.Keys) - 1
 		}
-		return m, m.debounceKeyPreview()
+		return m, m.selectKeyPreview()
 	case "home", "g":
 		m.SelectedKeyIdx = 0
-		return m, m.debounceKeyPreview()
+		return m, m.selectKeyPreview()
 	case "z":
 		m.enterGroupView()
 	case "end", "G":
 		if len(m.Keys) > 0 {
 			m.SelectedKeyIdx = len(m.Keys) - 1
-			return m, m.debounceKeyPreview()
+			return m, m.selectKeyPreview()
 		}
 	case "enter":
 		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys) {
