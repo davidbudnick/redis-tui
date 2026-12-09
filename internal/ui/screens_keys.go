@@ -62,6 +62,14 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if m.groupView {
+		var cmd tea.Cmd
+		var handled bool
+		if m, cmd, handled = m.handleGroupKey(msg); handled {
+			return m, cmd
+		}
+	}
+
 	switch msg.String() {
 	case "up", "k":
 		if m.SelectedKeyIdx > 0 {
@@ -91,6 +99,8 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "home", "g":
 		m.SelectedKeyIdx = 0
 		return m, m.debounceKeyPreview()
+	case "z":
+		m.enterGroupView()
 	case "end", "G":
 		if len(m.Keys) > 0 {
 			m.SelectedKeyIdx = len(m.Keys) - 1
