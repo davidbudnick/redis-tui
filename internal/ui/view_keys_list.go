@@ -126,7 +126,7 @@ func (m Model) viewKeysListOnly() string {
 
 		for i := startIdx; i < endIdx; i++ {
 			key := m.Keys[i]
-			keyName := key.Key
+			keyName := escapeControl(key.Key)
 			if len(keyName) > 40 {
 				keyName = keyName[:37] + "..."
 			}
@@ -267,7 +267,7 @@ func (m Model) buildKeysListPanel(width int) string {
 		key := m.Keys[i]
 
 		// Truncate key name if needed
-		keyName := key.Key
+		keyName := escapeControl(key.Key)
 		if len(keyName) > keyWidth {
 			keyName = keyName[:keyWidth-3] + "..."
 		}

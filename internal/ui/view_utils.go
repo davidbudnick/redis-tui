@@ -161,6 +161,30 @@ func sanitizeBinaryString(s string) (string, bool) {
 	return result.String(), false
 }
 
+// escapeControl renders s on one line, escaping control characters and invalid UTF-8 bytes.
+func escapeControl(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, "\\x%02x", s[i])
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || (r >= 0x7f && r < 0xa0):
+			fmt.Fprintf(&b, "\\x%02x", r)
+		default:
+			b.WriteRune(r)
+		}
+		i += size
+	}
+	return b.String()
+}
+
 // stringValueEditable reports whether a Redis string is safe to open in the text editor.
 func stringValueEditable(s string) bool {
 	return utf8.ValidString(s)

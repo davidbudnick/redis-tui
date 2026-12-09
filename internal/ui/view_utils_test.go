@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
 func TestFormatBytes(t *testing.T) {
@@ -77,6 +79,26 @@ func TestSanitizeBinaryStringExcerpt(t *testing.T) {
 	}
 	if strings.ContainsRune(result, '\x1b') {
 		t.Errorf("result contains a terminal escape byte: %q", result)
+	}
+}
+
+func TestEscapeControl(t *testing.T) {
+	got := escapeControl("a\nb\r\t\x1b[2J\x7f\xc2\x85\xff日")
+	want := `a\nb\r\t\x1b[2J\x7f\x85\xff日`
+	if got != want {
+		t.Errorf("escapeControl = %q, want %q", got, want)
+	}
+}
+
+func TestPreviewHashEscapesBinary(t *testing.T) {
+	m := Model{}
+	m.PreviewValue = types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f\n": "x\ny\x1b\xff"}}
+	out := m.formatPreviewValue(80, 20)
+	if strings.Contains(out, "\xff") || strings.Contains(out, "y\x1b") {
+		t.Fatalf("preview leaked control bytes: %q", out)
+	}
+	if !strings.Contains(out, `x\ny\x1b\xff`) {
+		t.Errorf("preview = %q, want escaped value", out)
 	}
 }
 
