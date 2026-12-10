@@ -35,13 +35,13 @@ Browse the keyspace with type and TTL columns. Selecting a key loads a **bounded
 
 ### Live Preview Panel
 
-The preview uses the same layout as the key detail view: key, type, TTL, and size up top, then the decoded value. It follows your selection as you move with `j`/`k`. Previews are cached and the keys next to the cursor are fetched ahead, so holding `j` scrolls without a loading flash; hashes render only the fields that fit the pane.
+The preview uses the same layout as the key detail view: key, type, TTL, and size up top, then the decoded value. It follows your selection as you move with `j`/`k`. A preview loads only once the cursor rests on a key for 60 ms, so holding `j` moves through thousands of keys without fetching any of them; previews you have seen are cached and show at once, and hashes render only the fields that fit the pane.
 
 ![Key preview](docs/keys-preview.png)
 
-### gzip, Kryo, Protobuf & s2 Decoding
+### gzip, zstd, Kryo, Protobuf & s2 Decoding
 
-Binary values are decoded instead of printed as garbage. gzip payloads are decompressed; Java/Kryo object graphs are rendered as class names with their strings and IDs grouped beneath them; raw and **s2-compressed** protobuf is pretty-printed schema-less. Hashes whose fields hold gzip payloads are decoded field by field.
+Binary values are decoded instead of printed as garbage. gzip and **zstd** payloads are decompressed (a truncated preview still shows its decoded prefix); Java/Kryo object graphs are rendered as class names with their strings and IDs grouped beneath them; raw and **s2-compressed** protobuf is pretty-printed schema-less. Hashes whose fields hold gzip payloads are decoded field by field.
 
 ![gzip hash preview](docs/gzip.png)
 
@@ -53,13 +53,15 @@ Open any key for the full decoded value with a header showing type, TTL, memory,
 
 ![Key detail](docs/detail.png)
 
-The detail view decodes the whole value, not the 64 KB preview, so multi-megabyte payloads open in full and scroll without lag. Press `/` to search it as you type, then `n`/`N` to jump between matches.
+The detail view decodes the whole value, not the 64 KB preview, so multi-megabyte payloads open in full and scroll without lag. Collections render 50 entries at a time and the next page renders as you scroll toward it, so a 1,000-field hash opens in milliseconds; `G` renders the rest. Press `/` to search it as you type, then `n`/`N` to jump between matches; search covers entries you have not scrolled to yet.
 
 ![Key detail search](docs/detail-search.png)
 
 ### Grouped Keys
 
 Press `z` to fold the key list into a prefix tree (`api` › `v1` › `auth`) with key counts per group. The delimiter is detected from your keys (`:`, `/`, `|`, `#`, `.`) and `s` cycles through it.
+
+Repeated IDs fold into one row: when ten or more UUIDs, numbers, hex or `{hash tag}` segments share a prefix and more segments follow, they collapse into `{id}` (or `<id>`) with the suffixes they share, e.g. `{id}  12 × categories·items·snapshot`. Each suffix lists its full keys. A prefix that holds a single key shows as one row instead of a folder. Opening a group while the scan is still paging loads every key under it (up to 50,000), so groups show their real contents rather than just the keys loaded so far.
 
 ![Grouped keys](docs/groups.png)
 
@@ -77,9 +79,9 @@ Press `?` and type to filter every keybinding by key, description, or section.
 - **Bounded previews** — the preview panel fetches at most 100 items / 64 KB per key (marked "(preview — N total)" when truncated), so browsing huge keys never blocks the Redis server
 - **All data types** — strings, lists, sets, sorted sets, hashes, streams, JSON (RedisJSON), HyperLogLog, bitmaps, geospatial, and protobuf
 - **Protobuf decoding** — binary string values that are raw protobuf or **s2-compressed** protobuf (`github.com/klauspost/compress/s2`) are detected and pretty-printed schema-less (field numbers, nested messages, strings) in the detail and preview panels
-- **gzip and Kryo decoding** — gzip values (strings and hash fields) are decompressed and shown as text, protobuf, or the strings of a Java/Kryo object graph grouped under their class names; binary bytes anywhere in key names or values are escaped, never written raw to the terminal
+- **gzip, zstd and Kryo decoding** — gzip and zstd values (strings and hash fields) are decompressed and shown as text, protobuf, or the strings of a Java/Kryo object graph grouped under their class names; binary bytes anywhere in key names or values are escaped, never written raw to the terminal
 - **Inline value editor** for editing string and JSON values
-- **Grouped key view** — `z` folds keys into a collapsible prefix tree with counts; the delimiter is auto-detected and `s` cycles `:` `/` `|` `#` `.` `-` `_`
+- **Grouped key view** — `z` folds keys into a collapsible prefix tree with counts; the delimiter is auto-detected and `s` cycles `:` `/` `|` `#` `.` `-` `_`; repeated IDs fold into a single `{id}` row and opening a group loads all of its keys
 - **Searchable command list** — `?` opens every keybinding with type-to-filter search
 - **Calm live updates** — keyspace events count changes in the title (`3 changed · r:refresh`) instead of reloading the list under you
 - **Favorites and recent keys** for quick access
@@ -511,6 +513,10 @@ make test-cover
 
 # Run performance benchmarks (key scans, preview fetches, rendering)
 make bench
+
+# Seed a large keyspace for load testing (300k menu keys with zstd values,
+# 100k sessions, 2M-entry hash/list/zset, ~250 MB zstd text) on a scratch Redis
+go run ./examples/seed -addr localhost:6397 -flush -load 100000
 
 # Run linter
 make lint

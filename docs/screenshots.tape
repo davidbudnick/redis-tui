@@ -83,10 +83,12 @@ Sleep 0.3s
 Escape
 Sleep 1s
 
-# --- Grouped keys ---
+# --- Grouped keys: repeated ids fold into {id}, zstd snapshot preview ---
 Type "/"
 Sleep 0.2s
 Backspace 20
+Type "menu:"
+Sleep 0.3s
 Enter
 Sleep 1.8s
 Type "z"
@@ -97,15 +99,20 @@ Down
 Sleep 0.4s
 Enter
 Sleep 0.6s
-Down
+Down 3
 Sleep 0.4s
 Enter
 Sleep 0.6s
 Down
-Sleep 1.2s
+Sleep 1.5s
 Screenshot docs/groups.png
 Type "z"
 Sleep 0.5s
+Type "/"
+Sleep 0.2s
+Backspace 20
+Enter
+Sleep 1.5s
 
 # --- Searchable command list ---
 Type "?"
