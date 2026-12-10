@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,6 +265,153 @@ func TestSelectKeyPreview(t *testing.T) {
 			t.Errorf("expected reset to 1 entry of 2 bytes, got %d entries, %d bytes", len(got.previewCache), got.previewBytes)
 		}
 	})
+}
+
+// previewLoadKeys runs a preview command and returns the keys it loaded.
+func previewLoadKeys(t *testing.T, cmd tea.Cmd) []string {
+	t.Helper()
+	if cmd == nil {
+		return nil
+	}
+	msgs := []tea.Msg{cmd()}
+	if batch, ok := msgs[0].(tea.BatchMsg); ok {
+		msgs = nil
+		for _, c := range batch {
+			if c != nil {
+				msgs = append(msgs, c())
+			}
+		}
+	}
+	var keys []string
+	for _, msg := range msgs {
+		if p, ok := msg.(types.KeyPreviewLoadedMsg); ok {
+			keys = append(keys, p.Key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func TestSelectKeyPreview_Prefetch(t *testing.T) {
+	tests := []struct {
+		name     string
+		selected int
+		cached   []string
+		inflight []string
+		want     []string
+	}{
+		{"first key prefetches next", 0, nil, nil, []string{"a", "b"}},
+		{"middle key prefetches both neighbors", 2, nil, nil, []string{"b", "c", "d"}},
+		{"last key prefetches previous", 4, nil, nil, []string{"d", "e"}},
+		{"cached selected only prefetches neighbors", 2, []string{"c"}, nil, []string{"b", "d"}},
+		{"cached neighbors are skipped", 2, []string{"b", "d"}, nil, []string{"c"}},
+		{"everything cached loads nothing", 2, []string{"b", "c", "d"}, nil, nil},
+		{"in-flight keys are not requested twice", 2, nil, []string{"b", "c"}, []string{"d"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _, _ := newTestModel(t)
+			seedKeys(&m, 5)
+			m.SelectedKeyIdx = tt.selected
+			m.previewCache = map[string]cachedPreview{}
+			m.previewInflight = map[string]bool{}
+			for _, k := range tt.cached {
+				m.previewCache[k] = cachedPreview{rendered: k}
+			}
+			for _, k := range tt.inflight {
+				m.previewInflight[k] = true
+			}
+			if got := previewLoadKeys(t, m.selectKeyPreview()); !slices.Equal(got, tt.want) {
+				t.Errorf("expected loads %v, got %v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestSelectKeyPreview_CacheHitType(t *testing.T) {
+	tests := []struct {
+		name    string
+		scanned types.KeyType
+		cached  types.KeyType
+		want    types.KeyType
+	}{
+		{"applies cached type to untyped key", "", types.KeyTypeHash, types.KeyTypeHash},
+		{"applies detected subtype", types.KeyTypeString, types.KeyTypeHyperLogLog, types.KeyTypeHyperLogLog},
+		{"keeps scanned type when cached type is empty", types.KeyTypeString, "", types.KeyTypeString},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _, _ := newTestModel(t)
+			m.Keys = []types.RedisKey{{Key: "a", Type: tt.scanned}}
+			m.previewCache = map[string]cachedPreview{"a": {value: types.RedisValue{Type: tt.cached}, rendered: "r"}}
+			m.previewInflight = map[string]bool{}
+			m.selectKeyPreview()
+			if m.Keys[0].Type != tt.want {
+				t.Errorf("expected type %q, got %q", tt.want, m.Keys[0].Type)
+			}
+			if m.PreviewKey != "a" || m.PreviewRendered != "r" {
+				t.Errorf("expected cached preview shown, got %q %q", m.PreviewKey, m.PreviewRendered)
+			}
+		})
+	}
+}
+
+func TestLoadPreview(t *testing.T) {
+	tests := []struct {
+		name         string
+		connect      bool
+		wantErr      bool
+		wantRendered string
+	}{
+		{"success is rendered and versioned", true, false, "v"},
+		{"error is versioned", false, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, mock, _ := newTestModel(t)
+			if tt.connect {
+				if err := mock.Connect(types.Connection{}); err != nil {
+					t.Fatalf("connect failed: %v", err)
+				}
+			}
+			mock.SetKey("a", types.RedisValue{Type: types.KeyTypeString, StringValue: "v"}, types.KeyTypeString, 0)
+			m.previewInflight = map[string]bool{}
+			m.previewGen = 3
+			cmd := m.loadPreview("a")
+			if dup := m.loadPreview("a"); dup != nil {
+				t.Error("expected in-flight dedupe")
+			}
+			p, ok := cmd().(types.KeyPreviewLoadedMsg)
+			if !ok {
+				t.Fatal("expected KeyPreviewLoadedMsg")
+			}
+			if p.Gen != 3 || (p.Err != nil) != tt.wantErr || p.Rendered != tt.wantRendered {
+				t.Errorf("expected gen 3 err %v rendered %q, got gen %d err %v rendered %q", tt.wantErr, tt.wantRendered, p.Gen, p.Err, p.Rendered)
+			}
+		})
+	}
+}
+
+func TestDropPreview(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.previewCache = map[string]cachedPreview{"a": {size: 5}, "b": {size: 3}}
+	m.previewBytes = 8
+	m.dropPreview("a")
+	m.dropPreview("missing")
+	if _, ok := m.previewCache["a"]; ok || m.previewBytes != 3 {
+		t.Errorf("expected a dropped and 3 bytes left, got %v %d", m.previewCache, m.previewBytes)
+	}
+}
+
+func TestResetPreviews(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.previewCache = map[string]cachedPreview{"a": {size: 5}}
+	m.previewInflight = map[string]bool{"b": true}
+	m.previewBytes = 5
+	m.resetPreviews()
+	if len(m.previewCache) != 0 || len(m.previewInflight) != 0 || m.previewBytes != 0 || m.previewGen != 1 {
+		t.Errorf("expected empty cache, no in-flight, 0 bytes, gen 1, got %d %d %d %d", len(m.previewCache), len(m.previewInflight), m.previewBytes, m.previewGen)
+	}
 }
 
 func TestHandleKeysScreen_Actions(t *testing.T) {
@@ -1066,6 +1214,29 @@ func TestHandleKeyDetailScreen(t *testing.T) {
 		}
 		if cmd == nil {
 			t.Error("expected preview reload")
+		}
+	})
+	t.Run("repeated detail visits release the dropped bytes", func(t *testing.T) {
+		m, _ := newModelWithKey(t, types.KeyTypeString)
+		key := *m.CurrentKey
+		m.Keys = []types.RedisKey{key}
+		m.previewCache = map[string]cachedPreview{"other": {size: 10}}
+		m.previewInflight = map[string]bool{}
+		m.previewBytes = 10
+		value := types.RedisValue{Type: types.KeyTypeString, StringValue: "value"}
+		for range 5 {
+			result, _ := m.Update(types.KeyPreviewLoadedMsg{Key: key.Key, Value: value})
+			m = result.(Model)
+			m.CurrentKey = &key
+			m.Screen = types.ScreenKeyDetail
+			result, _ = m.handleKeyDetailScreen(tea.KeyPressMsg{Code: tea.KeyEsc})
+			m = result.(Model)
+			if m.previewBytes != 10 {
+				t.Fatalf("expected 10 bytes after leaving detail, got %d", m.previewBytes)
+			}
+		}
+		if _, ok := m.previewCache["other"]; !ok {
+			t.Error("expected unrelated preview kept")
 		}
 	})
 }

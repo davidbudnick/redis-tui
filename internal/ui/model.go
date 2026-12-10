@@ -171,6 +171,7 @@ type Model struct {
 	previewCache    map[string]cachedPreview
 	previewInflight map[string]bool
 	previewBytes    int
+	previewGen      int
 
 	// Live metrics dashboard
 	LiveMetrics       *types.LiveMetrics

@@ -22,10 +22,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		resized := m.Height != msg.Height
 		m.Width = msg.Width
 		m.Height = msg.Height
 		if m.Screen == types.ScreenEditValue && m.VimEditor != nil {
 			m.VimEditor.SetSize(msg.Width-4, msg.Height-10)
+		}
+		if resized {
+			m.resetPreviews()
+		}
+		if resized && m.Screen == types.ScreenKeys {
+			return m, m.selectKeyPreview()
 		}
 		return m, nil
 
