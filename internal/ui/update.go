@@ -95,6 +95,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Key messages
 	case types.KeysLoadedMsg:
 		return m.handleKeysLoadedMsg(msg)
+	case types.GroupKeysLoadedMsg:
+		return m.handleGroupKeysLoadedMsg(msg)
 	case types.KeyValueLoadedMsg:
 		return m.handleKeyValueLoadedMsg(msg)
 	case types.KeyPreviewLoadedMsg:

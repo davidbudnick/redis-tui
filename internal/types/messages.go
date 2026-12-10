@@ -42,6 +42,14 @@ type KeysLoadedMsg struct {
 	Err       error
 }
 
+// GroupKeysLoadedMsg carries every key under a grouped-view prefix.
+type GroupKeysLoadedMsg struct {
+	Prefix string
+	Keys   []RedisKey
+	More   bool
+	Err    error
+}
+
 type KeyValueLoadedMsg struct {
 	Key      string
 	Value    RedisValue

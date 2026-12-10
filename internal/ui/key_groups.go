@@ -186,7 +186,7 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		return m.moveGroup(rows, len(rows)-1)
 	case "right":
 		if row.group {
-			m.groupOpen[row.path] = true
+			return m.openGroup(row.path)
 		}
 		return m, nil, true
 	case "left", "h":
@@ -201,9 +201,12 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	case "enter", "space":
-		if row.group {
-			m.groupOpen[row.path] = !row.open
+		if row.group && row.open {
+			m.groupOpen[row.path] = false
 			return m, nil, true
+		}
+		if row.group {
+			return m.openGroup(row.path)
 		}
 	}
 	if len(rows) > 0 && !row.group {
@@ -211,6 +214,15 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	return m, nil, !groupSafeKeys[key]
+}
+
+// openGroup expands the group at path and, while the scan is incomplete, loads every key under it.
+func (m Model) openGroup(path string) (Model, tea.Cmd, bool) {
+	m.groupOpen[path] = true
+	if m.KeyCursor == 0 || (m.KeyPattern != "" && m.KeyPattern != "*") {
+		return m, nil, true
+	}
+	return m, m.Cmds.LoadGroupKeys(path + m.groupSep), true
 }
 
 // moveGroup selects row i, syncing the list selection and preview when it is a key.

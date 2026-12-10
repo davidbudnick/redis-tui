@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -91,6 +92,9 @@ func TestGroupViewNavigation(t *testing.T) {
 	if m.SelectedKeyIdx != 2 || cmd == nil {
 		t.Errorf("moving onto a key selects it and loads preview: %d", m.SelectedKeyIdx)
 	}
+	if m, cmd = pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight}); cmd != nil || m.groupIdx != 2 {
+		t.Errorf("right on a key is a no-op: %d", m.groupIdx)
+	}
 	m, _ = pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
 	if m.groupIdx != 1 {
 		t.Errorf("left on a key jumps to its group: %d", m.groupIdx)
@@ -131,6 +135,45 @@ func TestGroupViewNavigation(t *testing.T) {
 	m, _ = pressGroup(t, m, keyMsg('z'))
 	if m.groupView {
 		t.Error("g leaves the group view")
+	}
+}
+
+func TestGroupOpenLoadsMissingKeys(t *testing.T) {
+	m, redis, _ := newTestModel(t)
+	if err := redis.Connect(types.Connection{Name: "t", Host: "localhost", Port: 6379}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	for _, k := range []string{"m:a:list", "m:a:cats", "m:a:items"} {
+		redis.SetKey(k, types.RedisValue{}, types.KeyTypeHash, 0)
+	}
+	m.Keys = []types.RedisKey{{Key: "m:a:list"}, {Key: "m:a:cats"}}
+	m.KeyCursor = 7
+	m.enterGroupView()
+	m, cmd := pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+	if !m.groupOpen["m"] || cmd == nil {
+		t.Fatal("opening a group on a partial scan loads its keys")
+	}
+	got, _ := m.Update(cmd())
+	m = got.(Model)
+	if len(m.Keys) != 3 || m.Keys[2].Key != "m:a:items" {
+		t.Errorf("keys after group load = %+v", m.Keys)
+	}
+	got, _ = m.Update(types.GroupKeysLoadedMsg{Prefix: "m:", Keys: m.Keys[:1], More: true})
+	if m = got.(Model); !strings.Contains(m.StatusMsg, `first 1 keys under "m:"`) {
+		t.Errorf("capped group load = %q", m.StatusMsg)
+	}
+	got, _ = m.Update(types.GroupKeysLoadedMsg{Err: errors.New("boom")})
+	if m = got.(Model); !strings.Contains(m.StatusMsg, "boom") || len(m.Keys) != 3 {
+		t.Errorf("group load error = %q", m.StatusMsg)
+	}
+	m.groupOpen["m"] = false
+	m.KeyPattern = "m:a:l*"
+	if m, cmd = pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil || !m.groupOpen["m"] {
+		t.Error("a filtered scan opens the group without loading")
+	}
+	m, _ = pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.groupOpen["m"] {
+		t.Error("enter closes an open group")
 	}
 }
 
