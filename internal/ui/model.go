@@ -168,6 +168,10 @@ type Model struct {
 	// 1 Hz TTL tick does not re-pretty-print / re-colorize large payloads.
 	DetailRendered  string
 	PreviewRendered string
+	// detailRaw is the untrimmed text of the first detailShown of detailTotal collection entries.
+	detailRaw   string
+	detailShown int
+	detailTotal int
 
 	previewCache    map[string]cachedPreview
 	previewInflight map[string]bool

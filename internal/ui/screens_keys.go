@@ -87,7 +87,7 @@ func (m Model) loadKeyValue(key string) tea.Cmd {
 	return func() tea.Msg {
 		msg := load()
 		if v, ok := msg.(types.KeyValueLoadedMsg); ok && v.Err == nil {
-			v.Rendered = buildDetailValueContent(v.Value)
+			v.Rendered = detailBody(v.Value, detailPageEntries)
 			return v
 		}
 		return msg
@@ -544,6 +544,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		if m.DetailCursor+1 < m.detailContentLines() {
 			m.DetailCursor++
+			m.growDetail(false)
 			m.syncDetailScroll()
 		}
 	case "pgup", "ctrl+u":
@@ -557,11 +558,13 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if last := m.detailLastLine(); m.DetailCursor > last {
 			m.DetailCursor = last
 		}
+		m.growDetail(false)
 		m.syncDetailScroll()
 	case "home", "g":
 		m.DetailCursor = 0
 		m.syncDetailScroll()
 	case "end", "G":
+		m.growDetail(true)
 		m.DetailCursor = m.detailLastLine()
 		m.syncDetailScroll()
 	case "esc", "backspace":
@@ -600,9 +603,21 @@ func (m Model) handleDetailSearchMsg(msg types.DetailSearchMsg) (tea.Model, tea.
 	if !msg.Scanned {
 		q := m.Inputs.DetailSearchInput.Value()
 		content := m.detailValueContent()
-		return m, func() tea.Msg {
-			return types.DetailSearchMsg{Seq: msg.Seq, Query: q, Matches: findMatches(content, q), Scanned: true}
+		if m.detailShown >= m.detailTotal {
+			return m, func() tea.Msg {
+				return types.DetailSearchMsg{Seq: msg.Seq, Query: q, Matches: findMatches(content, q), Scanned: true}
+			}
 		}
+		value, raw, shown := m.CurrentValue, m.detailRaw, m.detailShown
+		return m, func() tea.Msg {
+			n, write := detailEntries(value)
+			raw += renderDetailEntries(write, shown, n)
+			return types.DetailSearchMsg{Seq: msg.Seq, Query: q, Matches: findMatches(finishDetail(value, raw), q), Scanned: true, Raw: raw}
+		}
+	}
+	if msg.Raw != "" {
+		m.detailRaw, m.detailShown = msg.Raw, m.detailTotal
+		m.DetailRendered = finishDetail(m.CurrentValue, msg.Raw)
 	}
 	return m.applyDetailMatches(msg.Query, msg.Matches), nil
 }
@@ -637,6 +652,21 @@ func (m Model) jumpDetailMatch(dir int) Model {
 	m.syncDetailScroll()
 	m.StatusMsg = fmt.Sprintf("Match %d/%d for %q", i+1, len(m.detailMatches), q)
 	return m
+}
+
+// growDetail renders the next page of collection entries once the cursor nears the end of what is shown, or every entry when all is set.
+func (m *Model) growDetail(all bool) {
+	if m.detailShown >= m.detailTotal || !all && m.DetailCursor+2*detailMaxVisible(m.Height) < m.detailContentLines() {
+		return
+	}
+	n, write := detailEntries(m.CurrentValue)
+	to := min(m.detailShown+detailPageEntries, n)
+	if all {
+		to = n
+	}
+	m.detailRaw += renderDetailEntries(write, m.detailShown, to)
+	m.detailShown = to
+	m.DetailRendered = finishDetail(m.CurrentValue, m.detailRaw)
 }
 
 // syncDetailScroll keeps DetailScroll aligned so DetailCursor stays visible.
