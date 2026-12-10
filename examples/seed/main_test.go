@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -543,7 +542,7 @@ func TestSeedLoad(t *testing.T) {
 	t.Cleanup(func() { pipeBatch = orig })
 	pipeBatch = 1
 	run(mr.Addr(), false, false, 2)
-	if !mr.Exists("load:big-zstd") || !mr.Exists(fmt.Sprintf("session:%032x", uint64(1)*0x9e3779b97f4a7c15)) {
+	if !mr.Exists("load:big-zstd") || !mr.Exists("session:"+demoHex("session1")) {
 		t.Fatal("load keys missing")
 	}
 	if n, err := rdb.HLen(context.Background(), "load:big-hash").Result(); err != nil || n != 40 {
