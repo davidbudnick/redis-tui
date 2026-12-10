@@ -24,7 +24,7 @@ func (m Model) handleFavoritesScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					m.SelectedKeyIdx = i
 					m.CurrentKey = &m.Keys[i]
 					m.Screen = types.ScreenKeyDetail
-					return m, m.Cmds.LoadKeyValue(key)
+					return m, m.loadKeyValue(key)
 				}
 			}
 		}
@@ -56,7 +56,7 @@ func (m Model) handleRecentKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 					m.SelectedKeyIdx = i
 					m.CurrentKey = &m.Keys[i]
 					m.Screen = types.ScreenKeyDetail
-					return m, m.Cmds.LoadKeyValue(key)
+					return m, m.loadKeyValue(key)
 				}
 			}
 		}
@@ -88,7 +88,7 @@ func (m Model) handleTreeViewScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 						m.SelectedKeyIdx = i
 						m.CurrentKey = &m.Keys[i]
 						m.Screen = types.ScreenKeyDetail
-						return m, m.Cmds.LoadKeyValue(node.FullPath)
+						return m, m.loadKeyValue(node.FullPath)
 					}
 				}
 			}
@@ -197,7 +197,7 @@ func (m Model) handleExpiringKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			key := m.ExpiringKeys[m.SelectedKeyIdx]
 			m.CurrentKey = &key
 			m.Screen = types.ScreenKeyDetail
-			return m, m.Cmds.LoadKeyValue(key.Key)
+			return m, m.loadKeyValue(key.Key)
 		}
 	case "esc":
 		m.Screen = types.ScreenKeys

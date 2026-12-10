@@ -39,16 +39,26 @@ const (
 
 // TryBinary attempts gzip, then s2 decompression, then schema-less protobuf decoding.
 func TryBinary(raw []byte) (Result, bool) {
+	return tryBinary(raw, maxDecodeText)
+}
+
+// TryBinaryFull decodes like TryBinary but renders up to the full inflated size for the detail view.
+func TryBinaryFull(raw []byte) (Result, bool) {
+	return tryBinary(raw, maxFullBytes)
+}
+
+// tryBinary decodes raw, rendering at most limit bytes of text.
+func tryBinary(raw []byte, limit int) (Result, bool) {
 	if len(raw) == 0 {
 		return Result{}, false
 	}
 
-	if res, ok := Gzip(raw); ok {
+	if res, ok := gzipText(raw, limit); ok {
 		return res, true
 	}
 
 	if decompressed, err := s2.Decode(nil, raw); err == nil && len(decompressed) > 0 {
-		if text, ok := formatProtobuf(decompressed); ok {
+		if text, ok := formatProtobuf(decompressed, limit); ok {
 			return Result{
 				Format:      "s2+protobuf",
 				Text:        text,
@@ -58,7 +68,7 @@ func TryBinary(raw []byte) (Result, bool) {
 		}
 	}
 
-	if text, ok := formatProtobuf(raw); ok && !isPrintableUTF8(raw) {
+	if text, ok := formatProtobuf(raw, limit); ok && !isPrintableUTF8(raw) {
 		return Result{
 			Format:      "protobuf",
 			Text:        text,
@@ -143,22 +153,22 @@ func consumeMessage(b []byte) int {
 	return i
 }
 
-// formatProtobuf pretty-prints a wire message; ok is false if invalid.
-func formatProtobuf(b []byte) (string, bool) {
+// formatProtobuf pretty-prints a wire message up to limit bytes; ok is false if invalid.
+func formatProtobuf(b []byte, limit int) (string, bool) {
 	if !isValidProtobuf(b) {
 		return "", false
 	}
 	var sb strings.Builder
-	writeMessage(&sb, b, 0)
+	writeMessage(&sb, b, 0, limit)
 	return sb.String(), true
 }
 
 // writeMessage appends a pretty-printed message (caller validated the wire).
-func writeMessage(sb *strings.Builder, b []byte, depth int) {
+func writeMessage(sb *strings.Builder, b []byte, depth, limit int) {
 	i := 0
 	fields := 0
 	for i < len(b) {
-		if sb.Len() >= maxDecodeText {
+		if sb.Len() >= limit {
 			fmt.Fprintf(sb, "%s… truncated\n", indent(depth))
 			return
 		}
@@ -185,7 +195,7 @@ func writeMessage(sb *strings.Builder, b []byte, depth int) {
 		case wireBytes:
 			v, n := protowire.ConsumeBytes(b[i:])
 			i += n
-			writeBytesField(sb, num, v, depth)
+			writeBytesField(sb, num, v, depth, limit)
 		case wireFixed32:
 			v, n := protowire.ConsumeFixed32(b[i:])
 			i += n
@@ -196,14 +206,14 @@ func writeMessage(sb *strings.Builder, b []byte, depth int) {
 }
 
 // writeBytesField renders a length-delimited field as string, nested message, or bytes.
-func writeBytesField(sb *strings.Builder, num uint64, v []byte, depth int) {
+func writeBytesField(sb *strings.Builder, num uint64, v []byte, depth, limit int) {
 	if isPrintableUTF8(v) {
 		fmt.Fprintf(sb, "%s%d: %q\n", indent(depth), num, string(v))
 		return
 	}
 	if depth < maxDepth && isValidProtobuf(v) {
 		fmt.Fprintf(sb, "%s%d: {\n", indent(depth), num)
-		writeMessage(sb, v, depth+1)
+		writeMessage(sb, v, depth+1, limit)
 		fmt.Fprintf(sb, "%s}\n", indent(depth))
 		return
 	}

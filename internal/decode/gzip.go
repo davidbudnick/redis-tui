@@ -9,16 +9,23 @@ import (
 )
 
 const (
-	maxGzipBytes    = 4 << 20
+	maxGzipBytes = 4 << 20
+	// maxFullBytes caps inflate and text size for the full detail view.
+	maxFullBytes    = 32 << 20
 	maxSummaryBytes = 4 << 10
 	minStringRun    = 3
 	// truncatedMarker flags decoded output that a decode limit cut short.
 	truncatedMarker = "… truncated"
 )
 
-// Gzip inflates a gzip value and renders it as text, protobuf, or the readable strings inside it.
+// Gzip inflates a gzip value and renders it in full as text, protobuf, or the readable strings inside it.
 func Gzip(raw []byte) (Result, bool) {
-	inflated, ok, truncated := gunzip(raw, maxGzipBytes)
+	return gzipText(raw, maxFullBytes)
+}
+
+// gzipText inflates a gzip value and renders at most limit bytes of text.
+func gzipText(raw []byte, limit int) (Result, bool) {
+	inflated, ok, truncated := gunzip(raw, int64(max(limit, maxGzipBytes)))
 	if !ok {
 		return Result{}, false
 	}
@@ -27,16 +34,16 @@ func Gzip(raw []byte) (Result, bool) {
 	case isPrintableUTF8(inflated):
 		res.Format = "gzip+text"
 		text := inflated
-		if len(text) > maxDecodeText {
-			text, truncated = text[:maxDecodeText], true
+		if len(text) > limit {
+			text, truncated = text[:limit], true
 		}
 		res.Text = string(text)
 	case isValidProtobuf(inflated):
 		res.Format = "gzip+protobuf"
-		res.Text, _ = formatProtobuf(inflated)
+		res.Text, _ = formatProtobuf(inflated, limit)
 	default:
 		res.Format = "gzip+binary"
-		parts, cut := extractStrings(inflated, maxDecodeText)
+		parts, cut := extractStrings(inflated, limit)
 		res.Text = groupStrings(parts)
 		truncated = truncated || cut
 	}

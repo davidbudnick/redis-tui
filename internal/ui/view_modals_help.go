@@ -72,6 +72,8 @@ var helpSections = []helpSection{
 		{"P", "Key templates"},
 	}},
 	{"Key Detail", [][2]string{
+		{"/", "Search value"},
+		{"n/N", "Next/previous match"},
 		{"e", "Edit value (string/json)"},
 		{"a", "Add to collection"},
 		{"x", "Remove from collection"},

@@ -163,17 +163,24 @@ func TestGzipPrintableTextBeforeProtobuf(t *testing.T) {
 }
 
 func TestGzipDecodeLimitMarksTruncated(t *testing.T) {
-	res, ok := Gzip(gz(t, bytes.Repeat([]byte("x"), maxGzipBytes+10)))
+	res, ok := gzipText(gz(t, bytes.Repeat([]byte("x"), maxGzipBytes+10)), maxDecodeText)
 	if !ok || !strings.HasSuffix(res.Text, truncatedMarker) || len(res.Text) > maxGzipBytes+len(truncatedMarker)+1 {
 		t.Errorf("Gzip over inflate limit: ok=%v len=%d suffix=%q", ok, len(res.Text), res.Text[max(len(res.Text)-20, 0):])
 	}
-	res, ok = Gzip(gz(t, []byte(strings.Repeat("word ", maxDecodeText/5+100))))
+	res, ok = gzipText(gz(t, []byte(strings.Repeat("word ", maxDecodeText/5+100))), maxDecodeText)
 	if !ok || res.Format != "gzip+text" || !strings.HasSuffix(res.Text, truncatedMarker) || len(res.Text) != maxDecodeText+len(truncatedMarker)+1 {
 		t.Errorf("Gzip long text: ok=%v format=%s len=%d", ok, res.Format, len(res.Text))
 	}
 	res, ok = Gzip(gz(t, []byte("short text")))
 	if !ok || strings.Contains(res.Text, truncatedMarker) {
 		t.Errorf("Gzip short text marked truncated: %q", res.Text)
+	}
+	long := strings.Repeat("word ", maxDecodeText/5+100)
+	if res, ok = TryBinaryFull(gz(t, []byte(long))); !ok || res.Text != long {
+		t.Errorf("TryBinaryFull long text: ok=%v len=%d, want %d", ok, len(res.Text), len(long))
+	}
+	if res, ok = Gzip(gz(t, []byte(long))); !ok || res.Text != long {
+		t.Errorf("Gzip long text: ok=%v len=%d, want %d", ok, len(res.Text), len(long))
 	}
 }
 

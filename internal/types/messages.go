@@ -43,9 +43,10 @@ type KeysLoadedMsg struct {
 }
 
 type KeyValueLoadedMsg struct {
-	Key   string
-	Value RedisValue
-	Err   error
+	Key      string
+	Value    RedisValue
+	Rendered string
+	Err      error
 }
 
 type KeyDeletedMsg struct {

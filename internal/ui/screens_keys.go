@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -71,6 +72,19 @@ func (m *Model) selectKeyPreview() tea.Cmd {
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// loadKeyValue fetches a key's detail value and builds its body off the UI goroutine.
+func (m Model) loadKeyValue(key string) tea.Cmd {
+	load := m.Cmds.LoadKeyValue(key)
+	return func() tea.Msg {
+		msg := load()
+		if v, ok := msg.(types.KeyValueLoadedMsg); ok && v.Err == nil {
+			v.Rendered = buildDetailValueContent(v.Value)
+			return v
+		}
+		return msg
+	}
 }
 
 // loadPreview fetches one key preview and renders it off the UI goroutine.
@@ -177,7 +191,7 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.Loading = true
 			m.StatusMsg = ""
 			m.SelectedItemIdx = 0
-			return m, tea.Batch(m.Cmds.LoadKeyValue(key.Key), m.Cmds.GetMemoryUsage(key.Key))
+			return m, tea.Batch(m.loadKeyValue(key.Key), m.Cmds.GetMemoryUsage(key.Key))
 		}
 	case "a", "n":
 		m.Screen = types.ScreenAddKey
@@ -367,7 +381,28 @@ func (m *Model) sortKeys() {
 }
 
 func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.Inputs.DetailSearchInput.Focused() {
+		switch msg.String() {
+		case "enter":
+			m.Inputs.DetailSearchInput.Blur()
+			m.detailMatches = findLines(m.detailWrapped(), m.Inputs.DetailSearchInput.Value())
+			return m.jumpDetailMatch(0), nil
+		case "esc":
+			m.Inputs.DetailSearchInput.Blur()
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.Inputs.DetailSearchInput, cmd = m.Inputs.DetailSearchInput.Update(msg)
+		return m, cmd
+	}
 	switch msg.String() {
+	case "/":
+		m.Inputs.DetailSearchInput.SetValue("")
+		m.Inputs.DetailSearchInput.Focus()
+	case "n":
+		return m.jumpDetailMatch(1), nil
+	case "N":
+		return m.jumpDetailMatch(-1), nil
 	case "d", "delete":
 		if m.CurrentKey != nil {
 			m.ConfirmType = "key"
@@ -385,7 +420,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.Loading = true
 			m.DetailScroll = 0
 			m.DetailCursor = 0
-			return m, tea.Batch(m.Cmds.LoadKeyValue(m.CurrentKey.Key), m.Cmds.GetMemoryUsage(m.CurrentKey.Key))
+			return m, tea.Batch(m.loadKeyValue(m.CurrentKey.Key), m.Cmds.GetMemoryUsage(m.CurrentKey.Key))
 		}
 	case "e":
 		if m.CurrentKey != nil && (m.CurrentKey.Type == types.KeyTypeString || m.CurrentKey.Type == types.KeyTypeJSON) {
@@ -519,9 +554,48 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.DetailScroll = 0
 		m.DetailCursor = 0
 		m.WatchActive = false
+		m.detailMatches = nil
+		if m.detailWrap != nil {
+			*m.detailWrap = wrapCache{}
+		}
 		return m, m.selectKeyPreview()
 	}
 	return m, nil
+}
+
+// findLines returns the indexes of lines containing q, ignoring case.
+func findLines(lines []string, q string) []int {
+	if q == "" {
+		return nil
+	}
+	q = strings.ToLower(q)
+	var out []int
+	for i, l := range lines {
+		if strings.Contains(strings.ToLower(l), q) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// jumpDetailMatch moves the cursor to the first match at or after it (dir 0), the next (1), or the previous (-1), wrapping around.
+func (m Model) jumpDetailMatch(dir int) Model {
+	q := m.Inputs.DetailSearchInput.Value()
+	if len(m.detailMatches) == 0 {
+		if q != "" {
+			m.StatusMsg = fmt.Sprintf("No matches for %q", q)
+		}
+		return m
+	}
+	i := sort.SearchInts(m.detailMatches, m.DetailCursor+max(dir, 0))
+	if dir < 0 {
+		i = sort.SearchInts(m.detailMatches, m.DetailCursor) - 1
+	}
+	i = (i + len(m.detailMatches)) % len(m.detailMatches)
+	m.DetailCursor = m.detailMatches[i]
+	m.syncDetailScroll()
+	m.StatusMsg = fmt.Sprintf("Match %d/%d for %q", i+1, len(m.detailMatches), q)
+	return m
 }
 
 // syncDetailScroll keeps DetailScroll aligned so DetailCursor stays visible.
