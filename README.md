@@ -35,7 +35,7 @@ Browse the keyspace with type and TTL columns. Selecting a key loads a **bounded
 
 ### Live Preview Panel
 
-The preview uses the same layout as the key detail view: key, type, TTL, and size up top, then the decoded value. It follows your selection as you move with `j`/`k`.
+The preview uses the same layout as the key detail view: key, type, TTL, and size up top, then the decoded value. It follows your selection as you move with `j`/`k`. Previews are cached and the keys next to the cursor are fetched ahead, so holding `j` scrolls without a loading flash; hashes render only the fields that fit the pane.
 
 ![Key preview](docs/keys-preview.png)
 
