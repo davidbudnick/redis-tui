@@ -13,24 +13,35 @@ import (
 // groupSeparators lists the delimiters the grouped view cycles through; the first five are auto-detected.
 var groupSeparators = []string{":", "/", "|", "#", ".", "-", "_"}
 
+// minIDSiblings is how many distinct id segments under one prefix fold into a single placeholder.
+const minIDSiblings = 10
+
+// globEscaper escapes Redis glob metacharacters so a key segment matches literally.
+var globEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`)
+
 // groupRow is one visible line of the grouped key tree.
 type groupRow struct {
 	path   string
+	glob   string
 	name   string
 	guide  string
 	depth  int
 	group  bool
 	open   bool
 	count  int
+	ids    int
+	kinds  string
 	keyIdx int
 }
 
-// groupNode is a prefix in the key tree; keyIdx is -1 unless a key ends exactly here.
+// groupNode is a prefix in the key tree; keyIdx is -1 unless a key ends exactly here, ids is set on id placeholders.
 type groupNode struct {
 	name     string
 	path     string
+	glob     string
 	children map[string]*groupNode
 	count    int
+	ids      int
 	keyIdx   int
 }
 
@@ -50,20 +61,118 @@ func detectSeparator(keys []types.RedisKey) string {
 	return ":"
 }
 
-// buildGroupTree splits every key on sep into a prefix tree that counts the keys under each node.
+// idPlaceholder returns the placeholder an id-like segment folds into, or "" when part reads as a name.
+func idPlaceholder(part string) string {
+	n := len(part)
+	if n > 2 && part[0] == '{' && part[n-1] == '}' {
+		return "{id}"
+	}
+	digits, hex, token := 0, true, true
+	for i := 0; i < n; i++ {
+		switch b := part[i]; {
+		case b >= '0' && b <= '9':
+			digits++
+		case b >= 'a' && b <= 'f', b >= 'A' && b <= 'F':
+		case b >= 'g' && b <= 'z', b >= 'G' && b <= 'Z', b == '-', b == '_':
+			hex = false
+		default:
+			hex, token = false, false
+		}
+	}
+	if digits > 0 && (digits == n || hex && n >= 8 || token && n >= 16) {
+		return "<id>"
+	}
+	return ""
+}
+
+// shortID trims a long id to its first eight characters, keeping hash-tag braces.
+func shortID(id string) string {
+	if len(id) <= 12 {
+		return id
+	}
+	if id[0] == '{' && id[len(id)-1] == '}' {
+		return "{" + id[1:9] + "…}"
+	}
+	return id[:8] + "…"
+}
+
+// foldIDs splits each key on sep and swaps an inner segment for an id placeholder wherever at least
+// minIDSiblings distinct ids share its prefix; it returns the parts, the folded ids, and the id count per placeholder path.
+func foldIDs(keys []types.RedisKey, sep string) ([][]string, [][]string, map[string]int) {
+	parts := make([][]string, len(keys))
+	prefix := make([]string, len(keys))
+	folded := make([][]string, len(keys))
+	for i, k := range keys {
+		parts[i] = strings.Split(k.Key, sep)
+	}
+	counts := map[string]int{}
+	for d, more := 0, true; more; d++ {
+		more = false
+		seen := map[string]map[string]bool{}
+		for i, p := range parts {
+			if d >= len(p)-1 {
+				continue
+			}
+			more = true
+			if ph := idPlaceholder(p[d]); ph != "" {
+				at := joinPath(prefix[i], ph, sep)
+				if seen[at] == nil {
+					seen[at] = map[string]bool{}
+				}
+				seen[at][p[d]] = true
+			}
+		}
+		for i, p := range parts {
+			if d >= len(p)-1 {
+				continue
+			}
+			at := joinPath(prefix[i], idPlaceholder(p[d]), sep)
+			if n := len(seen[at]); n >= minIDSiblings {
+				counts[at] = n
+				folded[i] = append(folded[i], p[d])
+				p[d] = idPlaceholder(p[d])
+			}
+			prefix[i] = joinPath(prefix[i], p[d], sep)
+		}
+	}
+	return parts, folded, counts
+}
+
+// joinPath appends part to the tree path prefix.
+func joinPath(prefix, part, sep string) string {
+	if prefix == "" {
+		return part
+	}
+	return prefix + sep + part
+}
+
+// buildGroupTree splits every key on sep into a prefix tree that counts the keys under each node,
+// folding repeated ids into placeholders whose keys hang below them as leaves named by their ids.
 func buildGroupTree(keys []types.RedisKey, sep string) *groupNode {
 	root := &groupNode{children: map[string]*groupNode{}, keyIdx: -1}
-	for i, k := range keys {
+	parts, folded, counts := foldIDs(keys, sep)
+	for i := range keys {
 		node := root
 		node.count++
-		for _, part := range strings.Split(k.Key, sep) {
+		segs := parts[i]
+		if ids := folded[i]; len(ids) > 0 {
+			segs = append(segs, strings.Join(ids, sep))
+		}
+		for j, part := range segs {
 			child := node.children[part]
 			if child == nil {
-				path := part
-				if node != root {
-					path = node.path + sep + part
+				path := joinPath(node.path, part, sep)
+				name, glob := part, globEscaper.Replace(part)
+				if j == len(segs)-1 && len(folded[i]) > 0 {
+					name = shortID(part)
 				}
-				child = &groupNode{name: part, path: path, children: map[string]*groupNode{}, keyIdx: -1}
+				if counts[path] > 0 {
+					glob = "*"
+				}
+				if node != root {
+					glob = node.glob + globEscaper.Replace(sep) + glob
+				}
+				child = &groupNode{name: name, path: path, glob: glob, children: map[string]*groupNode{}, ids: counts[path], keyIdx: -1}
 				node.children[part] = child
 			}
 			child.count++
@@ -105,6 +214,18 @@ func (n *groupNode) sortedChildren() []*groupNode {
 	return out
 }
 
+// kinds lists the child names of an id placeholder, or "" when it has none or too many to name.
+func (n *groupNode) kinds() string {
+	if n.ids == 0 || len(n.children) > 5 {
+		return ""
+	}
+	names := make([]string, 0, len(n.children))
+	for _, c := range n.sortedChildren() {
+		names = append(names, c.name)
+	}
+	return strings.Join(names, "·")
+}
+
 // flattenGroups appends the visible rows under n, drawing tree guides from prefix.
 func flattenGroups(n *groupNode, open map[string]bool, prefix string, depth int, rows []groupRow) []groupRow {
 	children := n.sortedChildren()
@@ -120,7 +241,7 @@ func flattenGroups(n *groupNode, open map[string]bool, prefix string, depth int,
 			rows = append(rows, groupRow{path: c.path, name: c.name, guide: prefix + branch, depth: depth, keyIdx: c.keyIdx})
 			continue
 		}
-		rows = append(rows, groupRow{path: c.path, name: c.name, guide: prefix + branch, depth: depth, group: true, open: open[c.path], count: c.count, keyIdx: -1})
+		rows = append(rows, groupRow{path: c.path, glob: c.glob, name: c.name, guide: prefix + branch, depth: depth, group: true, open: open[c.path], count: c.count, ids: c.ids, kinds: c.kinds(), keyIdx: -1})
 		if !open[c.path] {
 			continue
 		}
@@ -186,7 +307,7 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		return m.moveGroup(rows, len(rows)-1)
 	case "right":
 		if row.group {
-			return m.openGroup(row.path)
+			return m.openGroup(row.path, row.glob)
 		}
 		return m, nil, true
 	case "left", "h":
@@ -206,7 +327,7 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		if row.group {
-			return m.openGroup(row.path)
+			return m.openGroup(row.path, row.glob)
 		}
 	}
 	if len(rows) > 0 && !row.group {
@@ -217,12 +338,12 @@ func (m Model) handleGroupKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 }
 
 // openGroup expands the group at path and, while the scan is incomplete, loads every key under it.
-func (m Model) openGroup(path string) (Model, tea.Cmd, bool) {
+func (m Model) openGroup(path, glob string) (Model, tea.Cmd, bool) {
 	m.groupOpen[path] = true
 	if m.KeyCursor == 0 || (m.KeyPattern != "" && m.KeyPattern != "*") {
 		return m, nil, true
 	}
-	return m, m.Cmds.LoadGroupKeys(path + m.groupSep), true
+	return m, m.Cmds.LoadGroupKeys(glob + "*"), true
 }
 
 // moveGroup selects row i, syncing the list selection and preview when it is a key.
@@ -252,6 +373,12 @@ func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 				icon = "▾ "
 			}
 			label, tail = icon+label, fmt.Sprintf("  %d", r.count)
+			if r.ids > 0 {
+				tail = fmt.Sprintf("  %d × %s", r.ids, r.kinds)
+				if r.kinds == "" {
+					tail = fmt.Sprintf("  %d ids", r.ids)
+				}
+			}
 		}
 		label = truncateRunes(label, max(keyWidth-utf8.RuneCountInString(r.guide)-utf8.RuneCountInString(tail), 4))
 		pad := strings.Repeat(" ", max(keyWidth-utf8.RuneCountInString(r.guide+label+tail), 0))

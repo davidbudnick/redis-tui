@@ -41,8 +41,8 @@ func TestLoadGroupKeys(t *testing.T) {
 	for _, k := range []string{"m:{a}:list", "m:{a}:items", "m:{b}:list"} {
 		mock.SetKey(k, types.RedisValue{}, types.KeyTypeHash, 0)
 	}
-	got := cmds.LoadGroupKeys("m:{a}:")().(types.GroupKeysLoadedMsg)
-	if got.Err != nil || got.Prefix != "m:{a}:" || len(got.Keys) != 2 {
+	got := cmds.LoadGroupKeys("m:{a}:*")().(types.GroupKeysLoadedMsg)
+	if got.Err != nil || got.Pattern != "m:{a}:*" || len(got.Keys) != 2 {
 		t.Errorf("group keys = %+v", got)
 	}
 	mock.ScanError = errors.New("scan failed")
@@ -51,9 +51,6 @@ func TestLoadGroupKeys(t *testing.T) {
 	}
 	if got := NewCommands(nil, nil).LoadGroupKeys("m:")().(types.GroupKeysLoadedMsg); got.Err != nil || got.Keys != nil {
 		t.Errorf("nil redis = %+v", got)
-	}
-	if got := globEscaper.Replace(`a*?[b]\`); got != `a\*\?\[b\]\\` {
-		t.Errorf("escaped = %q", got)
 	}
 }
 

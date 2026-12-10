@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -158,8 +159,8 @@ func TestGroupOpenLoadsMissingKeys(t *testing.T) {
 	if len(m.Keys) != 3 || m.Keys[2].Key != "m:a:items" {
 		t.Errorf("keys after group load = %+v", m.Keys)
 	}
-	got, _ = m.Update(types.GroupKeysLoadedMsg{Prefix: "m:", Keys: m.Keys[:1], More: true})
-	if m = got.(Model); !strings.Contains(m.StatusMsg, `first 1 keys under "m:"`) {
+	got, _ = m.Update(types.GroupKeysLoadedMsg{Pattern: "m*", Keys: m.Keys[:1], More: true})
+	if m = got.(Model); !strings.Contains(m.StatusMsg, `first 1 keys matching "m*"`) {
 		t.Errorf("capped group load = %q", m.StatusMsg)
 	}
 	got, _ = m.Update(types.GroupKeysLoadedMsg{Err: errors.New("boom")})
@@ -289,5 +290,100 @@ func TestConfigEditFitsScreen(t *testing.T) {
 				t.Errorf("width %d: edit row wider than screen (%d): %q", width, lipgloss.Width(line), line)
 			}
 		}
+	}
+}
+
+func TestIDPlaceholder(t *testing.T) {
+	cases := map[string]string{
+		"{0016e4c9-177c-488f-bd47-8d736df32aa3}": "{id}",
+		"0016e4c9-177c-488f-bd47-8d736df32aa3":   "<id>",
+		"42":                                     "<id>",
+		"5f2b9c1a":                               "<id>",
+		"01HZX3K9Q2V8M4N6P7R5T0W1Y2":             "<id>",
+		"v260820":                                "",
+		"items":                                  "",
+		"deadbeef":                               "",
+		"session.cache":                          "",
+		"":                                       "",
+		"{}":                                     "",
+	}
+	for in, want := range cases {
+		if got := idPlaceholder(in); got != want {
+			t.Errorf("idPlaceholder(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"{0016e4c9-177c-488f}": "{0016e4c9…}", "0016e4c9-177c": "0016e4c9…", "short": "short"} {
+		if got := shortID(in); got != want {
+			t.Errorf("shortID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGroupFoldsRepeatedIDs(t *testing.T) {
+	var keys []string
+	for i := range 12 {
+		id := fmt.Sprintf("{%08x-0000-4000-8000-000000000000}", i)
+		keys = append(keys, "menu:"+id+":cats", "menu:"+id+":items", fmt.Sprintf("user:%d:profile", i), fmt.Sprintf("session:%032x", i))
+	}
+	keys = append(keys, "menu:v260820:x", "menu:solo:cats", "user:7:posts:"+strings.Repeat("9", 20)+":body")
+	m := groupModel(t, keys...)
+	m.groupSep = ":"
+	m.groupOpen = map[string]bool{"menu": true, "menu:{id}": true, "menu:{id}:cats": true, "user": true, "session": true}
+	rows := m.groupRows()
+	byName := map[string]groupRow{}
+	for _, r := range rows {
+		byName[r.name] = r
+	}
+	ph := byName["{id}"]
+	if !ph.group || ph.ids != 12 || ph.kinds != "cats·items" || ph.glob != `menu:*` || ph.count != 24 {
+		t.Errorf("menu placeholder = %+v", ph)
+	}
+	if r := byName["cats"]; r.count != 12 || r.glob != `menu:*:cats` {
+		t.Errorf("cats under placeholder = %+v", r)
+	}
+	if r, ok := byName["{00000003…}"]; !ok || r.group || m.Keys[r.keyIdx].Key != "menu:{00000003-0000-4000-8000-000000000000}:cats" {
+		t.Errorf("id leaf = %+v", r)
+	}
+	if _, ok := byName["solo:cats"]; !ok {
+		t.Errorf("a literal sibling stays put: %q", rowNames(rows))
+	}
+	if r := byName["<id>"]; !r.group || r.ids != 12 || r.glob != "user:*" {
+		t.Errorf("numeric user ids fold: %+v", r)
+	}
+	if r := byName["session"]; r.count != 12 {
+		t.Errorf("session ids end the key, so they stay leaves: %+v", r)
+	}
+	if _, ok := byName[fmt.Sprintf("%032x", 3)]; !ok {
+		t.Errorf("session leaf missing: %q", rowNames(rows))
+	}
+	m.groupOpen, m.groupView = map[string]bool{"menu": true}, true
+	out := m.buildKeysListPanel(120)
+	if !strings.Contains(out, "12 × cats·items") {
+		t.Errorf("placeholder tail:\n%s", out)
+	}
+	for i := range 4 {
+		m.Keys = append(m.Keys, types.RedisKey{Key: fmt.Sprintf("menu:{00000000-0000-4000-8000-000000000000}:k%d", i)})
+	}
+	if out := m.buildKeysListPanel(120); !strings.Contains(out, "12 ids") {
+		t.Errorf("placeholder with many kinds:\n%s", out)
+	}
+}
+
+func TestGroupOpenPlaceholderLoadsByGlob(t *testing.T) {
+	m, redis, _ := newTestModel(t)
+	if err := redis.Connect(types.Connection{Name: "t", Host: "localhost", Port: 6379}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	for i := range 10 {
+		m.Keys = append(m.Keys, types.RedisKey{Key: fmt.Sprintf("a:%d:b", i)})
+	}
+	m.KeyCursor = 3
+	m.enterGroupView()
+	m.groupOpen["a"] = true
+	m.groupIdx = 1
+	m, cmd := pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+	msg, ok := cmd().(types.GroupKeysLoadedMsg)
+	if !m.groupOpen["a:<id>"] || !ok || msg.Pattern != "a:**" {
+		t.Errorf("placeholder opens with glob: %+v", msg)
 	}
 }
