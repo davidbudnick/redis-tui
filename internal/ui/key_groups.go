@@ -44,6 +44,7 @@ type groupNode struct {
 	count    int
 	ids      int
 	keyIdx   int
+	sorted   []*groupNode
 }
 
 // detectSeparator picks the first common delimiter that at least half the keys contain, defaulting to ":".
@@ -188,8 +189,11 @@ func collapseSingles(n *groupNode, sep string) {
 	}
 }
 
-// sortedChildren returns groups before keys, each alphabetical.
+// sortedChildren returns groups before keys, each alphabetical, sorting once per node.
 func (n *groupNode) sortedChildren() []*groupNode {
+	if n.sorted != nil {
+		return n.sorted
+	}
 	out := make([]*groupNode, 0, len(n.children))
 	for _, c := range n.children {
 		out = append(out, c)
@@ -201,6 +205,7 @@ func (n *groupNode) sortedChildren() []*groupNode {
 		}
 		return out[i].name < out[j].name
 	})
+	n.sorted = out
 	return out
 }
 
@@ -247,6 +252,7 @@ func flattenGroups(n *groupNode, open map[string]bool, prefix string, depth int,
 type groupCache struct {
 	keys []types.RedisKey
 	sep  string
+	tree *groupNode
 	open uint64
 	rows []groupRow
 }
@@ -272,17 +278,20 @@ func openPrint(open map[string]bool) uint64 {
 	return h
 }
 
-// groupRows returns the visible rows of the grouped key view, rebuilding them only when the keys, separator or open groups change.
+// groupRows returns the visible rows of the grouped key view, rebuilding the tree only when the keys or separator change
+// and the rows only when the open groups change too.
 func (m Model) groupRows() []groupRow {
 	c, open := m.groupMemo, openPrint(m.groupOpen)
-	if c != nil && c.rows != nil && c.sep == m.groupSep && c.open == open && len(c.keys) == len(m.Keys) && (len(m.Keys) == 0 || &c.keys[0] == &m.Keys[0]) {
-		return c.rows
+	if c == nil {
+		return flattenGroups(buildGroupTree(m.Keys, m.groupSep), m.groupOpen, "", 0, nil)
 	}
-	rows := flattenGroups(buildGroupTree(m.Keys, m.groupSep), m.groupOpen, "", 0, nil)
-	if c != nil {
-		*c = groupCache{keys: m.Keys, sep: m.groupSep, open: open, rows: rows}
+	if c.tree == nil || c.sep != m.groupSep || len(c.keys) != len(m.Keys) || len(m.Keys) > 0 && &c.keys[0] != &m.Keys[0] {
+		*c = groupCache{keys: m.Keys, sep: m.groupSep, tree: buildGroupTree(m.Keys, m.groupSep)}
 	}
-	return rows
+	if c.rows == nil || c.open != open {
+		c.rows, c.open = flattenGroups(c.tree, m.groupOpen, "", 0, nil), open
+	}
+	return c.rows
 }
 
 // enterGroupView switches the key list to the grouped tree with every group collapsed.
