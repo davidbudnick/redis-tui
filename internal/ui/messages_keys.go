@@ -39,13 +39,13 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 // handleGroupKeysLoadedMsg merges the keys of an opened group into the loaded list.
 func (m Model) handleGroupKeysLoadedMsg(msg types.GroupKeysLoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.Err != nil {
-		slog.Error("Failed to load group keys", "prefix", msg.Prefix, "error", msg.Err)
+		slog.Error("Failed to load group keys", "pattern", msg.Pattern, "error", msg.Err)
 		m.StatusMsg = "Error: " + msg.Err.Error()
 		return m, nil
 	}
 	m.Keys = appendNewKeys(m.Keys, msg.Keys)
 	if msg.More {
-		m.StatusMsg = fmt.Sprintf("Loaded the first %d keys under %q", len(msg.Keys), msg.Prefix)
+		m.StatusMsg = fmt.Sprintf("Loaded the first %d keys matching %q", len(msg.Keys), msg.Pattern)
 	}
 	return m, nil
 }

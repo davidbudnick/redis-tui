@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/davidbudnick/redis-tui/internal/types"
@@ -22,29 +21,25 @@ func (c *Commands) LoadKeys(pattern string, cursor uint64, count int64) tea.Cmd 
 	}
 }
 
-// maxGroupKeys caps how many keys LoadGroupKeys gathers for one prefix.
+// maxGroupKeys caps how many keys LoadGroupKeys gathers for one pattern.
 const maxGroupKeys = 50000
 
-// globEscaper escapes Redis glob metacharacters so a key prefix matches literally.
-var globEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`)
-
-// LoadGroupKeys scans every key that starts with prefix, up to maxGroupKeys.
-func (c *Commands) LoadGroupKeys(prefix string) tea.Cmd {
+// LoadGroupKeys scans every key matching the glob pattern, up to maxGroupKeys.
+func (c *Commands) LoadGroupKeys(pattern string) tea.Cmd {
 	return func() tea.Msg {
 		if c.redis == nil {
-			return types.GroupKeysLoadedMsg{Prefix: prefix}
+			return types.GroupKeysLoadedMsg{Pattern: pattern}
 		}
-		pattern := globEscaper.Replace(prefix) + "*"
 		var all []types.RedisKey
 		var cursor uint64
 		for first := true; first || (cursor != 0 && len(all) < maxGroupKeys); first = false {
 			keys, next, err := c.redis.ScanKeys(pattern, cursor, 1000)
 			if err != nil {
-				return types.GroupKeysLoadedMsg{Prefix: prefix, Err: err}
+				return types.GroupKeysLoadedMsg{Pattern: pattern, Err: err}
 			}
 			all, cursor = append(all, keys...), next
 		}
-		return types.GroupKeysLoadedMsg{Prefix: prefix, Keys: all, More: cursor != 0}
+		return types.GroupKeysLoadedMsg{Pattern: pattern, Keys: all, More: cursor != 0}
 	}
 }
 
