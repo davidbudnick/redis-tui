@@ -172,6 +172,7 @@ type Model struct {
 	previewInflight map[string]bool
 	previewBytes    int
 	previewGen      int
+	previewStale    bool
 
 	// Live metrics dashboard
 	LiveMetrics       *types.LiveMetrics

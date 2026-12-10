@@ -16,6 +16,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	prevStatus := m.StatusMsg
 	model, cmd := m.dispatch(msg)
 	updated := model.(Model)
+	if updated.previewStale && updated.Screen == types.ScreenKeys {
+		updated.previewStale = false
+		cmd = tea.Batch(cmd, updated.selectKeyPreview())
+	}
 	return updated, tea.Batch(cmd, updated.scheduleStatusClear(prevStatus))
 }
 
@@ -34,6 +38,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if resized && m.Screen == types.ScreenKeys {
 			return m, m.selectKeyPreview()
 		}
+		m.previewStale = m.previewStale || resized
 		return m, nil
 
 	case tea.KeyPressMsg:

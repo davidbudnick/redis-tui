@@ -58,10 +58,14 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 		height    int
 		wantCache bool
 		wantCmd   bool
+		wantStale bool
 	}{
-		{"width only keeps cache", types.ScreenKeys, 40, true, false},
-		{"height change on keys screen reloads", types.ScreenKeys, 50, false, true},
-		{"height change elsewhere only clears", types.ScreenKeyDetail, 50, false, false},
+		{"width only keeps cache", types.ScreenKeys, 40, true, false, false},
+		{"width only on detail keeps cache", types.ScreenKeyDetail, 40, true, false, false},
+		{"width only on help keeps cache", types.ScreenHelp, 40, true, false, false},
+		{"height change on keys screen reloads", types.ScreenKeys, 50, false, true, false},
+		{"height change elsewhere marks stale", types.ScreenKeyDetail, 50, false, false, true},
+		{"height change on modal marks stale", types.ScreenTTLEditor, 50, false, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,6 +82,73 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 			}
 			if (cmd != nil) != tt.wantCmd {
 				t.Errorf("expected cmd %v, got %v", tt.wantCmd, cmd != nil)
+			}
+			if got.previewStale != tt.wantStale {
+				t.Errorf("expected stale %v, got %v", tt.wantStale, got.previewStale)
+			}
+		})
+	}
+}
+
+func TestUpdate_StalePreviewRefetchedOnReturn(t *testing.T) {
+	tests := []struct {
+		name     string
+		screen   types.Screen
+		back     tea.Msg
+		wantCmds int
+	}{
+		{"detail then key deleted", types.ScreenKeyDetail, types.KeyDeletedMsg{Key: "gone"}, 2},
+		{"help then esc", types.ScreenHelp, tea.KeyPressMsg{Code: tea.KeyEsc}, 1},
+		{"detail then esc", types.ScreenKeyDetail, tea.KeyPressMsg{Code: tea.KeyEsc}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, mock, _ := newTestModel(t)
+			if err := mock.Connect(types.Connection{}); err != nil {
+				t.Fatalf("connect failed: %v", err)
+			}
+			v := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{}}
+			for i := range 60 {
+				v.HashValue[fmt.Sprintf("f%02d", i)] = "x"
+			}
+			mock.SetKey("a", v, types.KeyTypeHash, 0)
+			m.CurrentConn = &types.Connection{}
+			m.Screen = types.ScreenKeys
+			m.Keys = []types.RedisKey{{Key: "a"}}
+			m.Height = 20
+			result, _ := m.Update(firstPreviewLoad(t, m.selectKeyPreview()))
+			m = result.(Model)
+			short := m.PreviewRendered
+			m.Screen = tt.screen
+			m.CurrentKey = &m.Keys[0]
+			result, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 100})
+			m = result.(Model)
+			if cmd != nil {
+				t.Fatal("expected no fetch off the keys screen")
+			}
+			result, cmd = m.Update(tt.back)
+			m = result.(Model)
+			if m.Screen != types.ScreenKeys || m.previewStale {
+				t.Fatalf("expected keys screen with fresh flag, got %v stale=%v", m.Screen, m.previewStale)
+			}
+			if cmd == nil {
+				t.Fatal("expected preview cmd")
+			}
+			msg, cmds := cmd(), 1
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				msg, cmds = batch[0](), len(batch)
+			}
+			if cmds != tt.wantCmds {
+				t.Errorf("expected %d cmds, got %d", tt.wantCmds, cmds)
+			}
+			loaded, ok := msg.(types.KeyPreviewLoadedMsg)
+			if !ok {
+				t.Fatalf("expected KeyPreviewLoadedMsg, got %T", msg)
+			}
+			result, _ = m.Update(loaded)
+			m = result.(Model)
+			if strings.Count(m.PreviewRendered, "\n") <= strings.Count(short, "\n") || strings.Contains(m.PreviewRendered, "more fields") {
+				t.Errorf("expected full preview after return, got %q", m.PreviewRendered)
 			}
 		})
 	}
