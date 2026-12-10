@@ -71,7 +71,22 @@ func buildGroupTree(keys []types.RedisKey, sep string) *groupNode {
 		}
 		node.keyIdx = i
 	}
+	collapseSingles(root, sep)
 	return root
+}
+
+// collapseSingles folds each prefix that holds a single key into one leaf named by the rest of that key.
+func collapseSingles(n *groupNode, sep string) {
+	for part, c := range n.children {
+		for c.count == 1 && c.keyIdx < 0 {
+			for _, gc := range c.children {
+				gc.name = c.name + sep + gc.name
+				c = gc
+			}
+		}
+		n.children[part] = c
+		collapseSingles(c, sep)
+	}
 }
 
 // sortedChildren returns groups before keys, each alphabetical.
