@@ -33,6 +33,30 @@ func TestLoadKeys(t *testing.T) {
 	})
 }
 
+func TestLoadGroupKeys(t *testing.T) {
+	cmds, mock := newMockCmds()
+	if err := mock.Connect(types.Connection{Name: "test", Host: "localhost", Port: 6379}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	for _, k := range []string{"m:{a}:list", "m:{a}:items", "m:{b}:list"} {
+		mock.SetKey(k, types.RedisValue{}, types.KeyTypeHash, 0)
+	}
+	got := cmds.LoadGroupKeys("m:{a}:")().(types.GroupKeysLoadedMsg)
+	if got.Err != nil || got.Prefix != "m:{a}:" || len(got.Keys) != 2 {
+		t.Errorf("group keys = %+v", got)
+	}
+	mock.ScanError = errors.New("scan failed")
+	if got := cmds.LoadGroupKeys("m:")().(types.GroupKeysLoadedMsg); got.Err == nil {
+		t.Error("scan error must surface")
+	}
+	if got := NewCommands(nil, nil).LoadGroupKeys("m:")().(types.GroupKeysLoadedMsg); got.Err != nil || got.Keys != nil {
+		t.Errorf("nil redis = %+v", got)
+	}
+	if got := globEscaper.Replace(`a*?[b]\`); got != `a\*\?\[b\]\\` {
+		t.Errorf("escaped = %q", got)
+	}
+}
+
 func TestLoadKeyValue(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		cmds, mock := newMockCmds()

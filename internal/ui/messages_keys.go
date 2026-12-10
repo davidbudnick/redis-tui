@@ -27,13 +27,42 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 			m.SelectedKeyIdx = 0
 			m.resetPreviews()
 		} else {
-			m.Keys = append(m.Keys, msg.Keys...)
+			m.Keys = appendNewKeys(m.Keys, msg.Keys)
 		}
 		m.KeyCursor = msg.Cursor
 		m.TotalKeys = msg.TotalKeys
 		return m, m.selectKeyPreview()
 	}
 	return m, nil
+}
+
+// handleGroupKeysLoadedMsg merges the keys of an opened group into the loaded list.
+func (m Model) handleGroupKeysLoadedMsg(msg types.GroupKeysLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.Err != nil {
+		slog.Error("Failed to load group keys", "prefix", msg.Prefix, "error", msg.Err)
+		m.StatusMsg = "Error: " + msg.Err.Error()
+		return m, nil
+	}
+	m.Keys = appendNewKeys(m.Keys, msg.Keys)
+	if msg.More {
+		m.StatusMsg = fmt.Sprintf("Loaded the first %d keys under %q", len(msg.Keys), msg.Prefix)
+	}
+	return m, nil
+}
+
+// appendNewKeys appends the keys from add that keys does not already hold.
+func appendNewKeys(keys, add []types.RedisKey) []types.RedisKey {
+	seen := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		seen[k.Key] = true
+	}
+	for _, k := range add {
+		if !seen[k.Key] {
+			seen[k.Key] = true
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, tea.Cmd) {
