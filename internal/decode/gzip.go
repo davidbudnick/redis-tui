@@ -23,6 +23,11 @@ func Gzip(raw []byte) (Result, bool) {
 	return gzipText(raw, maxFullBytes)
 }
 
+// GzipPreview inflates a gzip value like Gzip but caps the rendered text for previews.
+func GzipPreview(raw []byte) (Result, bool) {
+	return gzipText(raw, maxDecodeText)
+}
+
 // gzipText inflates a gzip value and renders at most limit bytes of text.
 func gzipText(raw []byte, limit int) (Result, bool) {
 	inflated, ok, truncated := gunzip(raw, int64(max(limit, maxGzipBytes)))

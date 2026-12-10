@@ -82,7 +82,7 @@ func (m Model) previewFormatted(raw string) string {
 	if m.PreviewRendered != "" {
 		return m.PreviewRendered
 	}
-	return formatPossibleJSON(raw)
+	return formatPreviewJSON(raw)
 }
 
 func (m Model) formatPreviewValue(maxWidth, maxLines int) string {

@@ -26,7 +26,7 @@ const (
 	maxDecodeText = 64 * 1024
 	// maxDepth limits nested message expansion.
 	maxDepth = 8
-	// maxFields caps how many fields are rendered per message level.
+	// maxFields caps how many fields are rendered per message level in previews.
 	maxFields = 5000
 	// maxFieldNumber is the protobuf wire max field number (2^29 - 1).
 	maxFieldNumber = 536870911
@@ -172,7 +172,7 @@ func writeMessage(sb *strings.Builder, b []byte, depth, limit int) {
 			fmt.Fprintf(sb, "%s… truncated\n", indent(depth))
 			return
 		}
-		if fields >= maxFields {
+		if limit <= maxDecodeText && fields >= maxFields {
 			fmt.Fprintf(sb, "%s… more fields\n", indent(depth))
 			return
 		}

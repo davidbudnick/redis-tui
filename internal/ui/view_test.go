@@ -929,3 +929,46 @@ func TestSplitObjectGraphOnlyForObjectGraphs(t *testing.T) {
 		t.Errorf("gzip+binary split = %q, %q", root, body)
 	}
 }
+
+func TestDetailLayout_RebuildsOnWidthChange(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	m.DetailRendered = strings.Repeat("word ", 100)
+	wide := m.detailLayout()
+	if again := m.detailLayout(); &again.lines[0] != &wide.lines[0] {
+		t.Error("expected the cached wrap reused at the same width")
+	}
+	m.Width = 60
+	narrow := m.detailLayout()
+	if narrow.width == wide.width || len(narrow.lines) <= len(wide.lines) || len(m.detailWrapped()) != len(narrow.lines) {
+		t.Errorf("expected a narrower rewrap, got width %d->%d rows %d->%d", wide.width, narrow.width, len(wide.lines), len(narrow.lines))
+	}
+	m.DetailRendered = "changed"
+	if got := m.detailWrapped(); len(got) != 1 || got[0] != "changed" {
+		t.Errorf("expected a rewrap for new content, got %q", got)
+	}
+	m.detailWrap = nil
+	if got := m.detailWrapped(); len(got) != 1 {
+		t.Errorf("expected a wrap without a cache, got %q", got)
+	}
+}
+
+func TestMatchRows(t *testing.T) {
+	w := wrapCache{first: []int{0, 1, 4}, starts: []int{0, 0, 8, 16, 0}}
+	tests := []struct {
+		name string
+		hits []types.DetailMatch
+		want []int
+	}{
+		{"no hits", nil, nil},
+		{"row starts map to their row", []types.DetailMatch{{Line: 1, Offset: 0}, {Line: 1, Offset: 8}, {Line: 1, Offset: 16}}, []int{1, 2, 3}},
+		{"mid-row hits map back to the row", []types.DetailMatch{{Line: 0, Offset: 3}, {Line: 1, Offset: 7}, {Line: 1, Offset: 20}}, []int{0, 1, 3}},
+		{"hits sharing a row count once", []types.DetailMatch{{Line: 1, Offset: 9}, {Line: 1, Offset: 12}, {Line: 2, Offset: 2}}, []int{2, 4}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := matchRows(w, tt.hits); fmt.Sprint(got) != fmt.Sprint(tt.want) {
+				t.Errorf("matchRows = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

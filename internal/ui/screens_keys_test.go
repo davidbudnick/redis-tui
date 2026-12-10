@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -1341,6 +1342,117 @@ func TestDetailSearch(t *testing.T) {
 		m.StatusMsg = ""
 		if m = press(t, m, keyMsg('/'), enter, keyMsg('n')); m.StatusMsg != "" || m.detailMatches != nil {
 			t.Errorf("expected an empty query to find nothing, got %q", m.StatusMsg)
+		}
+	})
+	search := func(t *testing.T, m Model, q string) Model {
+		t.Helper()
+		return press(t, m, append(append([]tea.KeyPressMsg{keyMsg('/')}, typed(q)...), enter)...)
+	}
+	t.Run("finds text split across wrapped rows", func(t *testing.T) {
+		w := detailContentWidth(detailBoxWidth(newDetail(t).Width))
+		tests := []struct {
+			name, line, q string
+			want          int
+		}{
+			{"an id cut mid-word", strings.Repeat("x", w-3) + "needlehay", "needle", 1},
+			{"a phrase cut at a space", strings.Repeat("y", w-8) + " two words here", "two words", 1},
+			{"a hit on a continuation row", strings.Repeat("z", w) + "needle", "needle", 2},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				m := newDetail(t)
+				m.DetailRendered = "first\n" + tt.line
+				if rows := m.detailWrapped(); tt.want == 1 && strings.Contains(strings.Join(rows, "\n"), tt.q) {
+					t.Fatalf("setup: %q is not split across rows %q", tt.q, rows)
+				}
+				if m = search(t, m, tt.q); m.DetailCursor != tt.want || m.StatusMsg != fmt.Sprintf("Match 1/1 for %q", tt.q) {
+					t.Errorf("expected row %d, got cursor %d status %q", tt.want, m.DetailCursor, m.StatusMsg)
+				}
+			})
+		}
+	})
+	resizeContent := "intro\n" + strings.Repeat("word ", 60) + "target end"
+	t.Run("resizing remaps matches to the new rows", func(t *testing.T) {
+		m := newDetail(t)
+		m.DetailRendered = resizeContent
+		m = search(t, m, "target")
+		wide := m.DetailCursor
+		if !strings.Contains(m.detailWrapped()[wide], "target") {
+			t.Fatalf("expected the wide match on its row, got %q", m.detailWrapped()[wide])
+		}
+		result, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: m.Height})
+		m = press(t, result.(Model), keyMsg('n'))
+		if m.DetailCursor == wide || !strings.Contains(m.detailWrapped()[m.DetailCursor], "target") || m.StatusMsg != `Match 1/1 for "target"` {
+			t.Errorf("expected n to land on the rewrapped match, got row %d %q", m.DetailCursor, m.detailWrapped()[m.DetailCursor])
+		}
+	})
+	t.Run("a scan started before a resize lands on the new rows", func(t *testing.T) {
+		m := newDetail(t)
+		m.DetailRendered = resizeContent
+		m = press(t, m, append([]tea.KeyPressMsg{keyMsg('/')}, typed("target")...)...)
+		result, scan := m.Update(types.DetailSearchMsg{Seq: m.detailSearchSeq})
+		result, _ = result.(Model).Update(tea.WindowSizeMsg{Width: 60, Height: m.Height})
+		result, _ = result.(Model).Update(scan())
+		if m = result.(Model); !strings.Contains(m.detailWrapped()[m.DetailCursor], "target") {
+			t.Errorf("expected the old-width scan mapped to the new rows, got row %d %q", m.DetailCursor, m.detailWrapped()[m.DetailCursor])
+		}
+	})
+	t.Run("reopening search drops the previous matches", func(t *testing.T) {
+		m := press(t, search(t, newDetail(t), "beta"), keyMsg('/'))
+		if m.detailMatches != nil || m.detailHits != nil {
+			t.Fatalf("expected matches cleared with the query, got %v", m.detailMatches)
+		}
+		m.StatusMsg = ""
+		if m = press(t, m, enter, keyMsg('n')); m.StatusMsg != "" || m.DetailCursor != 1 {
+			t.Errorf("expected n to do nothing for an empty query, got cursor %d status %q", m.DetailCursor, m.StatusMsg)
+		}
+	})
+	t.Run("a reload drops a pending scan", func(t *testing.T) {
+		m := press(t, newDetail(t), append([]tea.KeyPressMsg{keyMsg('/')}, typed("gam")...)...)
+		pause := types.DetailSearchMsg{Seq: m.detailSearchSeq}
+		result, _ := m.Update(types.KeyValueLoadedMsg{Key: "k", Value: types.RedisValue{Type: types.KeyTypeString, StringValue: "new"}, Rendered: "new"})
+		if _, cmd := result.(Model).handleDetailSearchMsg(pause); cmd != nil {
+			t.Error("expected a scan queued before the reload ignored")
+		}
+	})
+	t.Run("the view scrolls to a far match", func(t *testing.T) {
+		m := newDetail(t)
+		lines := make([]string, 200)
+		for i := range lines {
+			lines[i] = fmt.Sprintf("line %d", i)
+		}
+		lines[150] = "needle"
+		m.DetailRendered = strings.Join(lines, "\n")
+		m = search(t, m, "needle")
+		if m.DetailCursor != 150 || m.DetailScroll == 0 || m.DetailCursor < m.DetailScroll || m.DetailCursor >= m.DetailScroll+detailMaxVisible(m.Height) {
+			t.Errorf("expected the match scrolled into view, got cursor %d scroll %d", m.DetailCursor, m.DetailScroll)
+		}
+	})
+	t.Run("n and N step from the cursor and wrap", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			from      int
+			key       rune
+			want, nth int
+		}{
+			{"n before the first match", 0, 'n', 1, 1},
+			{"n on a match moves on", 3, 'n', 5, 3},
+			{"n between matches", 4, 'n', 5, 3},
+			{"n on the last match wraps", 5, 'n', 1, 1},
+			{"N on a match moves back", 3, 'N', 1, 1},
+			{"N between matches", 2, 'N', 1, 1},
+			{"N on the first match wraps", 1, 'N', 5, 3},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				m := newDetail(t)
+				m.DetailRendered = "a\nhit\nb\nHIT\nc\nhit hit"
+				m = search(t, m, "hit")
+				m.DetailCursor = tt.from
+				if m = press(t, m, keyMsg(tt.key)); m.DetailCursor != tt.want || m.StatusMsg != fmt.Sprintf(`Match %d/3 for "hit"`, tt.nth) {
+					t.Errorf("expected row %d, got cursor %d status %q", tt.want, m.DetailCursor, m.StatusMsg)
+				}
+			})
 		}
 	})
 }

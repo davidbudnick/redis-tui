@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/davidbudnick/redis-tui/internal/types"
 
@@ -42,7 +43,8 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 		m.StatusMsg = "Error: " + msg.Err.Error()
 	} else {
 		m.CurrentValue = msg.Value
-		m.detailMatches = nil
+		m.detailHits, m.detailMatches = nil, nil
+		m.detailSearchSeq++
 		m.DetailRendered = msg.Rendered
 		if m.DetailRendered == "" {
 			m.DetailRendered = buildDetailValueContent(msg.Value)
@@ -101,9 +103,9 @@ func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Mod
 func renderPreview(v types.RedisValue, height int) string {
 	switch v.Type {
 	case types.KeyTypeString:
-		return formatPossibleJSON(v.StringValue)
+		return formatPreviewJSON(v.StringValue)
 	case types.KeyTypeJSON:
-		return formatPossibleJSON(v.JSONValue)
+		return formatPreviewJSON(v.JSONValue)
 	case types.KeyTypeProtobuf:
 		return formatProtobufValue(v)
 	case types.KeyTypeHash:
@@ -141,10 +143,25 @@ func hashPreview(v types.RedisValue, lines int) string {
 		if len(out) >= lines-1 {
 			return strings.Join(append(out[:lines-1], fmt.Sprintf("… %d more fields", len(keys)-i)), "\n")
 		}
-		field := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{k: v.HashValue[k]}}
-		out = append(out, strings.Split(strings.TrimRight(buildDetailValueContent(field), "\n"), "\n")...)
+		var field strings.Builder
+		writeHashField(&field, k, formatPreviewJSON(clipUTF8(v.HashValue[k], previewFieldBytes)))
+		out = append(out, strings.Split(strings.TrimRight(field.String(), "\n"), "\n")...)
+	}
+	if len(out) > lines {
+		out = append(out[:lines-1], "… truncated")
 	}
 	return strings.Join(out, "\n")
+}
+
+// clipUTF8 cuts s to at most n bytes without splitting a rune.
+func clipUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func (m Model) handleKeyDeletedMsg(msg types.KeyDeletedMsg) (tea.Model, tea.Cmd) {
