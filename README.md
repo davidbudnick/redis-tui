@@ -53,6 +53,10 @@ Open any key for the full decoded value with a header showing type, TTL, memory,
 
 ![Key detail](docs/detail.png)
 
+The detail view decodes the whole value, not the 64 KB preview, so multi-megabyte payloads open in full and scroll without lag. Press `/` to search it as you type, then `n`/`N` to jump between matches.
+
+![Key detail search](docs/detail-search.png)
+
 ### Grouped Keys
 
 Press `z` to fold the key list into a prefix tree (`api` › `v1` › `auth`) with key counts per group. The delimiter is detected from your keys (`:`, `/`, `|`, `#`, `.`) and `s` cycles through it.
@@ -302,8 +306,8 @@ rm -f $(go env GOPATH)/bin/redis-tui
 | `t`             | Set TTL                  | `y`   | Copy to clipboard         |
 | `R`             | Rename key               | `J`   | JSON path query           |
 | `c`             | Copy key                 | `j/k` | Navigate collection items |
-| `d/delete`      | Delete key               |       |                           |
-| `esc/backspace` | Go back to keys list     |       |                           |
+| `d/delete`      | Delete key               | `/`   | Search value              |
+| `esc/backspace` | Go back to keys list     | `n/N` | Next/previous match       |
 
 </details>
 
