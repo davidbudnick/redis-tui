@@ -220,7 +220,7 @@ func formatValue(s string, gunzip func([]byte) (decode.Result, bool)) string {
 
 	if res, ok := gunzip([]byte(s)); ok {
 		body := res.Text
-		if res.Format == "gzip+text" {
+		if strings.HasSuffix(res.Format, "+text") {
 			body = formatValue(body, gunzip)
 		}
 		return fmt.Sprintf("(%s, %s → %s)\n%s", res.Format, formatBytes(int64(res.RawSize)), formatBytes(int64(res.DecodedSize)), body)

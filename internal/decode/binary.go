@@ -85,7 +85,7 @@ func LooksLikeProtobuf(raw []byte) bool {
 	if len(raw) == 0 {
 		return false
 	}
-	if isGzip(raw) {
+	if isGzip(raw) || isZstd(raw) {
 		return true
 	}
 	if decompressed, err := s2.Decode(nil, raw); err == nil && len(decompressed) > 0 {

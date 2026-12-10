@@ -3,8 +3,11 @@ package decode
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // gz compresses b for tests.
@@ -39,6 +42,62 @@ func TestGzip(t *testing.T) {
 				t.Fatalf("TryBinary = %+v, %v; want %s containing %q", res, ok, tt.format, tt.want)
 			}
 		})
+	}
+}
+
+// zst compresses b with zstd for tests.
+func zst(t *testing.T, b []byte) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatalf("zstd writer failed: %v", err)
+	}
+	defer func() {
+		if err := enc.Close(); err != nil {
+			t.Fatalf("zstd close failed: %v", err)
+		}
+	}()
+	return enc.EncodeAll(b, nil)
+}
+
+func TestZstd(t *testing.T) {
+	for _, tt := range []struct {
+		format, want string
+		in           []byte
+	}{
+		{"zstd+text", `{"a":1}`, []byte(`{"a":1}`)},
+		{"zstd+protobuf", `1: "hello"`, encodeStringField(1, "hello")},
+	} {
+		res, ok := TryBinary(zst(t, tt.in))
+		if !ok || res.Format != tt.format || !strings.Contains(res.Text, tt.want) {
+			t.Errorf("TryBinary = %+v, %v; want %s containing %q", res, ok, tt.format, tt.want)
+		}
+	}
+	var lines bytes.Buffer
+	for i := range 100000 {
+		fmt.Fprintf(&lines, "sample text line %d\n", i*7919%100003)
+	}
+	full := zst(t, lines.Bytes())
+	if res, ok := Gzip(full[:len(full)/2]); !ok || !strings.HasPrefix(res.Text, "sample text line") {
+		t.Errorf("a truncated frame keeps its decoded prefix: %v", ok)
+	}
+	if got, ok := Summary(zst(t, []byte("hi there"))); !ok || got != "hi there" {
+		t.Errorf("Summary = %q, %v", got, ok)
+	}
+	if !LooksLikeProtobuf([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x00}) {
+		t.Error("a zstd frame is decodable binary")
+	}
+	if _, ok := Gzip([]byte{0x28, 0xb5, 0x2f, 0xfd}); ok {
+		t.Error("a bare zstd magic decodes nothing")
+	}
+	zstdMaxMemory = 0
+	if _, ok, _ := unzstd(zst(t, []byte("x")), 10); ok {
+		t.Error("a decoder that cannot start decodes nothing")
+	}
+	zstdMaxMemory = 64 << 20
+	big := zst(t, bytes.Repeat([]byte("y"), 64))
+	if out, ok, cut := unzstd(big, 10); !ok || !cut || len(out) != 10 {
+		t.Errorf("limit cuts output: %d %v %v", len(out), ok, cut)
 	}
 }
 
