@@ -2,6 +2,8 @@ package ui
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -179,15 +181,112 @@ func TestHashPreview(t *testing.T) {
 }
 
 func TestPreviewSize(t *testing.T) {
-	v := types.RedisValue{
-		StringValue: "ab",
-		HashValue:   map[string]string{"k": "vv"},
-		ListValue:   []string{"abc"},
-		SetValue:    []string{"d"},
-		ZSetValue:   []types.ZSetMember{{Member: "ee"}},
+	tests := []struct {
+		name     string
+		v        types.RedisValue
+		rendered string
+		want     int
+	}{
+		{"empty", types.RedisValue{}, "", 0},
+		{"rendered", types.RedisValue{}, "xyz", 3},
+		{"string", types.RedisValue{StringValue: "ab"}, "", 2},
+		{"json", types.RedisValue{JSONValue: "{}"}, "", 2},
+		{"decoded", types.RedisValue{DecodedValue: "abc"}, "", 3},
+		{"hash", types.RedisValue{HashValue: map[string]string{"k": "vv", "kk": "v"}}, "", 6},
+		{"list", types.RedisValue{ListValue: []string{"abc", "d"}}, "", 4},
+		{"set", types.RedisValue{SetValue: []string{"ab", "c"}}, "", 3},
+		{"zset", types.RedisValue{ZSetValue: []types.ZSetMember{{Member: "ee", Score: 1}}}, "", 2},
+		{"stream", types.RedisValue{StreamValue: []types.StreamEntry{{ID: "1-0", Fields: map[string]any{"f": "vvv", "n": 12}}, {ID: "2-0"}}}, "", 3 + 1 + 3 + 1 + 2 + 3},
+		{"mixed", types.RedisValue{
+			StringValue: "ab",
+			HashValue:   map[string]string{"k": "vv"},
+			ListValue:   []string{"abc"},
+			SetValue:    []string{"d"},
+			ZSetValue:   []types.ZSetMember{{Member: "ee"}},
+		}, "xyz", 3 + 2 + 3 + 3 + 1 + 2},
 	}
-	if got := previewSize(v, "xyz"); got != 3+2+3+3+1+2 {
-		t.Errorf("expected 14 bytes, got %d", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := previewSize(tt.v, tt.rendered); got != tt.want {
+				t.Errorf("expected %d bytes, got %d", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestHandleKeyPreviewLoadedMsg_Cache(t *testing.T) {
+	big := strings.Repeat("x", previewCacheBytes+1)
+	tests := []struct {
+		name         string
+		seed         map[string]cachedPreview
+		seedBytes    int
+		gen          int
+		msg          types.KeyPreviewLoadedMsg
+		wantKeys     []string
+		wantBytes    int
+		wantInflight bool
+		wantPreview  string
+	}{
+		{"stores miss", nil, 0, 0, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"}, []string{"a"}, 2, false, "a"},
+		{"keeps others under budget", map[string]cachedPreview{"b": {size: 3}}, 3, 0, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"}, []string{"a", "b"}, 5, false, "a"},
+		{"replaces same key without double counting", map[string]cachedPreview{"a": {size: 5}}, 5, 0, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"}, []string{"a"}, 2, false, "a"},
+		{"evicts all when full", map[string]cachedPreview{"b": {size: previewCacheBytes - 1}}, previewCacheBytes - 1, 0, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"}, []string{"a"}, 2, false, "a"},
+		{"skips entry larger than budget", map[string]cachedPreview{"b": {size: 3}}, 3, 0, types.KeyPreviewLoadedMsg{Key: "a", Value: types.RedisValue{Type: types.KeyTypeList, ListValue: []string{big}}}, []string{"b"}, 3, false, "a"},
+		{"skips errors", map[string]cachedPreview{"b": {size: 3}}, 3, 0, types.KeyPreviewLoadedMsg{Key: "a", Err: errors.New("boom")}, []string{"b"}, 3, false, ""},
+		{"rejects stale generation", map[string]cachedPreview{"b": {size: 3}}, 3, 1, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy"}, []string{"b"}, 3, true, ""},
+		{"accepts current generation", nil, 0, 2, types.KeyPreviewLoadedMsg{Key: "a", Rendered: "xy", Gen: 2}, []string{"a"}, 2, false, "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _, _ := newTestModel(t)
+			m.Keys = []types.RedisKey{{Key: "a"}}
+			m.previewCache = map[string]cachedPreview{}
+			maps.Copy(m.previewCache, tt.seed)
+			m.previewInflight = map[string]bool{"a": true}
+			m.previewBytes = tt.seedBytes
+			m.previewGen = tt.gen
+			result, _ := m.handleKeyPreviewLoadedMsg(tt.msg)
+			got := result.(Model)
+			if keys := slices.Sorted(maps.Keys(got.previewCache)); !slices.Equal(keys, tt.wantKeys) {
+				t.Errorf("expected cached keys %v, got %v", tt.wantKeys, keys)
+			}
+			if got.previewBytes != tt.wantBytes {
+				t.Errorf("expected %d bytes, got %d", tt.wantBytes, got.previewBytes)
+			}
+			if got.previewInflight["a"] != tt.wantInflight {
+				t.Errorf("expected in-flight %v, got %v", tt.wantInflight, got.previewInflight["a"])
+			}
+			if got.PreviewKey != tt.wantPreview {
+				t.Errorf("expected PreviewKey %q, got %q", tt.wantPreview, got.PreviewKey)
+			}
+		})
+	}
+}
+
+func TestHandleKeysLoadedMsg_ReloadRejectsStalePreview(t *testing.T) {
+	m, mock, _ := newTestModel(t)
+	if err := mock.Connect(types.Connection{}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	mock.SetKey("a", types.RedisValue{Type: types.KeyTypeString, StringValue: "old"}, types.KeyTypeString, 0)
+	m.Keys = []types.RedisKey{{Key: "a"}}
+	stale := firstPreviewLoad(t, m.selectKeyPreview())
+	mock.SetKey("a", types.RedisValue{Type: types.KeyTypeString, StringValue: "new"}, types.KeyTypeString, 0)
+	result, cmd := m.handleKeysLoadedMsg(types.KeysLoadedMsg{Keys: []types.RedisKey{{Key: "a"}}})
+	m = result.(Model)
+	if m.previewGen != 1 || !m.previewInflight["a"] {
+		t.Fatalf("expected generation 1 with a fresh request, got gen %d inflight %v", m.previewGen, m.previewInflight)
+	}
+	fresh := firstPreviewLoad(t, cmd)
+	result, _ = m.Update(stale)
+	m = result.(Model)
+	if len(m.previewCache) != 0 || m.PreviewKey != "" {
+		t.Fatalf("expected stale result rejected, got cache %v preview %q", m.previewCache, m.PreviewKey)
+	}
+	result, _ = m.Update(fresh)
+	m = result.(Model)
+	if m.PreviewValue.StringValue != "new" || m.previewCache["a"].value.StringValue != "new" {
+		t.Errorf("expected refreshed value, got %q", m.PreviewValue.StringValue)
 	}
 }
 

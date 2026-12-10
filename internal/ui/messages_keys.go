@@ -24,8 +24,7 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 		if m.KeyCursor == 0 {
 			m.Keys = msg.Keys
 			m.SelectedKeyIdx = 0
-			clear(m.previewCache)
-			m.previewBytes = 0
+			m.resetPreviews()
 		} else {
 			m.Keys = append(m.Keys, msg.Keys...)
 		}
@@ -57,17 +56,20 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 }
 
 func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.Gen != m.previewGen {
+		return m, nil
+	}
 	delete(m.previewInflight, msg.Key)
 	if msg.Err == nil && msg.Rendered == "" {
 		msg.Rendered = renderPreview(msg.Value, m.Height)
 	}
-	if msg.Err == nil && m.previewCache != nil {
-		size := previewSize(msg.Value, msg.Rendered)
+	if size := previewSize(msg.Value, msg.Rendered); msg.Err == nil && m.previewCache != nil && size <= previewCacheBytes {
+		m.dropPreview(msg.Key)
 		if m.previewBytes+size > previewCacheBytes {
 			clear(m.previewCache)
 			m.previewBytes = 0
 		}
-		m.previewCache[msg.Key] = cachedPreview{value: msg.Value, rendered: msg.Rendered}
+		m.previewCache[msg.Key] = cachedPreview{value: msg.Value, rendered: msg.Rendered, size: size}
 		m.previewBytes += size
 	}
 	if msg.Err != nil {
@@ -117,6 +119,12 @@ func previewSize(v types.RedisValue, rendered string) int {
 	}
 	for _, z := range v.ZSetValue {
 		n += len(z.Member)
+	}
+	for _, e := range v.StreamValue {
+		n += len(e.ID)
+		for f, x := range e.Fields {
+			n += len(f) + len(fmt.Sprint(x))
+		}
 	}
 	return n
 }

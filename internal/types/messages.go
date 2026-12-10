@@ -331,6 +331,7 @@ type KeyPreviewLoadedMsg struct {
 	Key      string
 	Value    RedisValue
 	Rendered string
+	Gen      int
 	Err      error
 }
 

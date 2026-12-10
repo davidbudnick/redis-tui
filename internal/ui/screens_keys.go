@@ -26,6 +26,23 @@ const (
 type cachedPreview struct {
 	value    types.RedisValue
 	rendered string
+	size     int
+}
+
+// resetPreviews empties the preview cache and starts a new request generation so in-flight results are dropped.
+func (m *Model) resetPreviews() {
+	clear(m.previewCache)
+	clear(m.previewInflight)
+	m.previewBytes = 0
+	m.previewGen++
+}
+
+// dropPreview removes one cached preview and releases its bytes.
+func (m *Model) dropPreview(key string) {
+	if c, ok := m.previewCache[key]; ok {
+		m.previewBytes -= c.size
+		delete(m.previewCache, key)
+	}
 }
 
 // selectKeyPreview shows the selected key's cached preview at once and fetches it and its uncached neighbors.
@@ -41,6 +58,9 @@ func (m *Model) selectKeyPreview() tea.Cmd {
 	var cmds []tea.Cmd
 	if c, ok := m.previewCache[key]; ok {
 		m.PreviewKey, m.PreviewValue, m.PreviewRendered = key, c.value, c.rendered
+		if c.value.Type != "" {
+			m.Keys[m.SelectedKeyIdx].Type = c.value.Type
+		}
 	} else {
 		cmds = append(cmds, m.loadPreview(key))
 	}
@@ -59,12 +79,15 @@ func (m *Model) loadPreview(key string) tea.Cmd {
 		return nil
 	}
 	m.previewInflight[key] = true
-	load, height := m.Cmds.LoadKeyPreview(key), m.Height
+	load, height, gen := m.Cmds.LoadKeyPreview(key), m.Height, m.previewGen
 	return func() tea.Msg {
 		msg := load()
-		if p, ok := msg.(types.KeyPreviewLoadedMsg); ok && p.Err == nil {
-			p.Rendered = renderPreview(p.Value, height)
-			return p
+		if p, ok := msg.(types.KeyPreviewLoadedMsg); ok {
+			p.Gen = gen
+			if p.Err == nil {
+				p.Rendered = renderPreview(p.Value, height)
+			}
+			msg = p
 		}
 		return msg
 	}
@@ -488,7 +511,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.syncDetailScroll()
 	case "esc", "backspace":
 		if m.CurrentKey != nil {
-			delete(m.previewCache, m.CurrentKey.Key)
+			m.dropPreview(m.CurrentKey.Key)
 		}
 		m.Screen = types.ScreenKeys
 		m.CurrentKey = nil

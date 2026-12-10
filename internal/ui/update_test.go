@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,62 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 		m.VimEditor = createVimEditor("x", 80, 24, "")
 		_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 50})
 	})
+	t.Run("height change rebuilds hash previews", func(t *testing.T) {
+		m, mock, _ := newTestModel(t)
+		if err := mock.Connect(types.Connection{}); err != nil {
+			t.Fatalf("connect failed: %v", err)
+		}
+		v := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{}}
+		for i := range 60 {
+			v.HashValue[fmt.Sprintf("f%02d", i)] = "x"
+		}
+		mock.SetKey("a", v, types.KeyTypeHash, 0)
+		m.Screen = types.ScreenKeys
+		m.Keys = []types.RedisKey{{Key: "a"}}
+		m.Height = 20
+		result, _ := m.Update(firstPreviewLoad(t, m.selectKeyPreview()))
+		m = result.(Model)
+		short := m.PreviewRendered
+		result, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 100})
+		m = result.(Model)
+		if _, ok := m.previewCache["a"]; ok {
+			t.Fatal("expected height-dependent preview dropped on resize")
+		}
+		result, _ = m.Update(firstPreviewLoad(t, cmd))
+		m = result.(Model)
+		if strings.Count(m.PreviewRendered, "\n") <= strings.Count(short, "\n") || strings.Contains(m.PreviewRendered, "more fields") {
+			t.Errorf("expected full preview after growing, got %q", m.PreviewRendered)
+		}
+	})
+	tests := []struct {
+		name      string
+		screen    types.Screen
+		height    int
+		wantCache bool
+		wantCmd   bool
+	}{
+		{"width only keeps cache", types.ScreenKeys, 40, true, false},
+		{"height change on keys screen reloads", types.ScreenKeys, 50, false, true},
+		{"height change elsewhere only clears", types.ScreenKeyDetail, 50, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _, _ := newTestModel(t)
+			m.Screen = tt.screen
+			m.Keys = []types.RedisKey{{Key: "a"}}
+			m.previewCache = map[string]cachedPreview{"a": {size: 1}}
+			m.previewInflight = map[string]bool{}
+			m.previewBytes = 1
+			model, cmd := m.dispatch(tea.WindowSizeMsg{Width: 90, Height: tt.height})
+			got := model.(Model)
+			if _, ok := got.previewCache["a"]; ok != tt.wantCache {
+				t.Errorf("expected cached %v, got %v", tt.wantCache, ok)
+			}
+			if (cmd != nil) != tt.wantCmd {
+				t.Errorf("expected cmd %v, got %v", tt.wantCmd, cmd != nil)
+			}
+		})
+	}
 }
 
 func TestUpdate_KeyMsg(t *testing.T) {
