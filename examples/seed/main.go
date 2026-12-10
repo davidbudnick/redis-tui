@@ -3,6 +3,7 @@
 //
 //	go run ./examples/seed                          # standalone (localhost:6379)
 //	go run ./examples/seed -addr localhost:6380 -cluster  # cluster
+//	go run ./examples/seed -load 50000              # plus a large load-test keyspace
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/klauspost/compress/s2"
+	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -26,12 +28,13 @@ func main() {
 	addr := flag.String("addr", "localhost:6379", "Redis address (host:port)")
 	cluster := flag.Bool("cluster", false, "Connect in cluster mode")
 	flush := flag.Bool("flush", false, "Flush all data before seeding")
+	load := flag.Int("load", 0, "Also write a load-test keyspace of this many menus and sessions plus huge collections")
 	flag.Parse()
 
-	run(*addr, *cluster, *flush)
+	run(*addr, *cluster, *flush, *load)
 }
 
-func run(addr string, cluster, flush bool) {
+func run(addr string, cluster, flush bool, load int) {
 	ctx := context.Background()
 
 	var rdb redis.Cmdable
@@ -53,6 +56,9 @@ func run(addr string, cluster, flush bool) {
 	}
 
 	runSeeds(ctx, rdb)
+	if load > 0 {
+		seedLoad(ctx, rdb, load)
+	}
 }
 
 func flushAll(ctx context.Context, rdb redis.Cmdable) {
@@ -86,6 +92,7 @@ func runSeeds(ctx context.Context, rdb redis.Cmdable) {
 	seedJSONStrings(ctx, rdb)
 	seedProtobuf(ctx, rdb)
 	seedGzipKryo(ctx, rdb)
+	seedMenus(ctx, rdb, 12)
 	if checkJSON(ctx, rdb) {
 		seedJSON(ctx, rdb)
 	} else {
@@ -515,12 +522,85 @@ func seedJSON(ctx context.Context, rdb redis.Cmdable) {
 	fmt.Printf("  json (native): %d keys\n", len(jsons))
 }
 
+// demoID returns a stable UUID-shaped id for the i-th generated record.
+func demoID(i int) string {
+	h := uint64(i+1) * 0x9e3779b97f4a7c15
+	return fmt.Sprintf("%08x-%04x-4%03x-8%03x-%012x", uint32(h>>32), uint16(h>>16), uint16(h)&0xfff, uint16(h>>4)&0xfff, h&0xffffffffffff)
+}
+
+// zstdBytes compresses b with zstd.
+func zstdBytes(b []byte) []byte {
+	enc, err := newZstdWriter()
+	if err != nil {
+		logFatalf("zstd writer failed: %v", err)
+	}
+	defer enc.Close()
+	return enc.EncodeAll(b, nil)
+}
+
+// seedMenus stores n menus as menu:{id}:categories and :items hashes plus a zstd-compressed :snapshot.
+func seedMenus(ctx context.Context, rdb redis.Cmdable, n int) {
+	pipe := rdb.Pipeline()
+	for i := range n {
+		id := demoID(i)
+		key := "menu:{" + id + "}:"
+		pipe.HSet(ctx, key+"categories", "g:mains", `{"name":"Mains","itemIds":["`+demoID(i+1000)+`"]}`, "g:drinks", `{"name":"Drinks","itemIds":["`+demoID(i+2000)+`"]}`)
+		pipe.HSet(ctx, key+"items", "i:"+demoID(i+1000), fmt.Sprintf(`{"name":"Burger %d","price":%d}`, i, 899+i), "i:"+demoID(i+2000), fmt.Sprintf(`{"name":"Cola %d","price":%d}`, i, 199+i))
+		pipe.Set(ctx, key+"snapshot", zstdBytes(fmt.Appendf(nil, `{"menuId":"%s","name":"Menu %d","categories":2,"items":2}`, id, i)), 0)
+		if pipe.Len() >= pipeBatch {
+			must(execPipe(ctx, pipe))
+		}
+	}
+	must(execPipe(ctx, pipe))
+	fmt.Printf("  menus:        %d keys (zstd snapshots)\n", 3*n)
+}
+
+// seedLoad writes a large keyspace for load tests: n menus, n sessions, and huge hash, list, zset and zstd values.
+func seedLoad(ctx context.Context, rdb redis.Cmdable, n int) {
+	seedMenus(ctx, rdb, n)
+	pipe := rdb.Pipeline()
+	for i := range n {
+		pipe.Set(ctx, fmt.Sprintf("session:%032x", uint64(i+1)*0x9e3779b97f4a7c15), "active", time.Hour)
+		if pipe.Len() >= pipeBatch {
+			must(execPipe(ctx, pipe))
+		}
+	}
+	big := 20 * n
+	for i := range big {
+		pipe.HSet(ctx, "load:big-hash", fmt.Sprintf("field:%07d", i), fmt.Sprintf(`{"id":%d,"name":"item %d","tags":["a","b"]}`, i, i))
+		pipe.RPush(ctx, "load:big-list", fmt.Sprintf("entry %d", i))
+		pipe.ZAdd(ctx, "load:big-zset", redis.Z{Score: float64(i), Member: fmt.Sprintf("member:%d", i)})
+		if pipe.Len() >= pipeBatch {
+			must(execPipe(ctx, pipe))
+		}
+	}
+	must(execPipe(ctx, pipe))
+	var text bytes.Buffer
+	for i := range 40 * n {
+		fmt.Fprintf(&text, `{"line":%d,"value":"%s"}`+"\n", i, demoID(i))
+	}
+	must(rdb.Set(ctx, "load:big-zstd", zstdBytes(text.Bytes()), 0))
+	fmt.Printf("  load test:    %d keys, %d-entry hash/list/zset, %d KB zstd text\n", 4*n+4, big, text.Len()>>10)
+}
+
+// execPipe runs the queued commands and reports the first error as a command result.
+func execPipe(ctx context.Context, pipe redis.Pipeliner) *redis.StatusCmd {
+	_, err := pipe.Exec(ctx)
+	cmd := redis.NewStatusCmd(ctx)
+	if err != nil && err != redis.Nil {
+		cmd.SetErr(err)
+	}
+	return cmd
+}
+
 // Overridable in tests.
 var (
 	logFatalf         = log.Fatalf
 	makeClusterClient = newClusterClient
 	checkJSON         = hasJSONModule
 	newGzipWriter     = func(w io.Writer) io.WriteCloser { return gzip.NewWriter(w) }
+	newZstdWriter     = func() (*zstd.Encoder, error) { return zstd.NewWriter(nil) }
+	pipeBatch         = 1000
 )
 
 func must(cmd interface{ Err() error }) {
