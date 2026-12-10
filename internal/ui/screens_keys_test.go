@@ -1703,6 +1703,15 @@ func TestDetailPaging(t *testing.T) {
 			t.Errorf("G after a pending page: shown %d cursor %d", g.detailShown, g.DetailCursor)
 		}
 	}
+	m = load(t, 70)
+	result, cmd = m.handleKeyDetailScreen(keyMsg('j'))
+	m = result.(Model)
+	result, _ = m.handleKeyDetailScreen(keyMsg('G'))
+	m = result.(Model)
+	result, again := m.Update(cmd())
+	if m = result.(Model); again != nil || !strings.Contains(m.DetailRendered, "f069") || m.DetailCursor != m.detailLastLine() {
+		t.Errorf("G while the last page renders lands on the end: shown %d cursor %d of %d", m.detailShown, m.DetailCursor, m.detailLastLine())
+	}
 	tv := types.RedisValue{Type: types.KeyTypeList, ListValue: []string{"a"}, Truncated: true, TotalCount: 9}
 	if got := finishDetail(tv, detailBody(tv, 1)); got != "0. a\n(truncated — 9 total)" {
 		t.Errorf("finish = %q", got)

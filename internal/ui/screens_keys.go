@@ -689,7 +689,13 @@ func (m Model) handleDetailPageMsg(msg types.DetailPageMsg) (tea.Model, tea.Cmd)
 			m.detailRaw += msg.Raw
 			m.detailShown = msg.To
 		}
-		return m, m.growDetail(true)
+		if cmd := m.growDetail(true); cmd != nil {
+			return m, cmd
+		}
+		m.DetailRendered = finishDetail(m.CurrentValue, m.detailRaw)
+		m.DetailCursor = m.detailLastLine()
+		m.syncDetailScroll()
+		return m, nil
 	}
 	if msg.From != m.detailShown {
 		return m, nil
