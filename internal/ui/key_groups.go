@@ -85,17 +85,6 @@ func idPlaceholder(part string) string {
 	return ""
 }
 
-// shortID trims a long id to its first eight characters, keeping hash-tag braces.
-func shortID(id string) string {
-	if len(id) <= 12 {
-		return id
-	}
-	if id[0] == '{' && id[len(id)-1] == '}' {
-		return "{" + id[1:9] + "…}"
-	}
-	return id[:8] + "…"
-}
-
 // foldIDs splits each key on sep and swaps an inner segment for an id placeholder wherever at least
 // minIDSiblings distinct ids share its prefix; it returns the parts, the folded ids, and the id count per placeholder path.
 func foldIDs(keys []types.RedisKey, sep string) ([][]string, [][]string, map[string]int) {
@@ -164,7 +153,7 @@ func buildGroupTree(keys []types.RedisKey, sep string) *groupNode {
 				path := joinPath(node.path, part, sep)
 				name, glob := part, globEscaper.Replace(part)
 				if j == len(segs)-1 && len(folded[i]) > 0 {
-					name = shortID(part)
+					name = keys[i].Key
 				}
 				if counts[path] > 0 {
 					glob = "*"
