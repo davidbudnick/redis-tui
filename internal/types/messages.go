@@ -335,6 +335,11 @@ type GroupsLoadedMsg struct {
 	Err    error
 }
 
+// PreviewDueMsg fires when the selection may have settled on Key and its preview should load.
+type PreviewDueMsg struct {
+	Key string
+}
+
 // KeyPreviewLoadedMsg is sent when a key preview value is loaded
 type KeyPreviewLoadedMsg struct {
 	Key      string

@@ -19,7 +19,8 @@ func createVimEditor(content string, width, height int, fileName string) *editor
 }
 
 const (
-	previewPrefetch   = 1
+	// previewSettle is how long the selection must rest on a key before its preview loads.
+	previewSettle     = 60 * time.Millisecond
 	previewCacheBytes = 4 << 20
 	// previewFieldBytes caps how much of one hash field a preview formats.
 	previewFieldBytes = 64 << 10
@@ -48,7 +49,7 @@ func (m *Model) dropPreview(key string) {
 	}
 }
 
-// selectKeyPreview shows the selected key's cached preview at once and fetches it and its uncached neighbors.
+// selectKeyPreview shows the selected key's cached preview at once, or loads it.
 func (m *Model) selectKeyPreview() tea.Cmd {
 	if len(m.Keys) == 0 || m.SelectedKeyIdx < 0 || m.SelectedKeyIdx >= len(m.Keys) {
 		return nil
@@ -58,22 +59,26 @@ func (m *Model) selectKeyPreview() tea.Cmd {
 		m.previewInflight = map[string]bool{}
 	}
 	key := m.Keys[m.SelectedKeyIdx].Key
-	var cmds []tea.Cmd
 	if c, ok := m.previewCache[key]; ok {
 		m.PreviewKey, m.PreviewValue, m.PreviewRendered = key, c.value, c.rendered
 		if c.value.Type != "" {
 			m.Keys[m.SelectedKeyIdx].Type = c.value.Type
 		}
-	} else {
-		cmds = append(cmds, m.loadPreview(key))
+		return nil
 	}
-	lo, hi := max(m.SelectedKeyIdx-previewPrefetch, 0), min(m.SelectedKeyIdx+previewPrefetch, len(m.Keys)-1)
-	for i := lo; i <= hi; i++ {
-		if _, ok := m.previewCache[m.Keys[i].Key]; !ok && i != m.SelectedKeyIdx {
-			cmds = append(cmds, m.loadPreview(m.Keys[i].Key))
-		}
+	return m.loadPreview(key)
+}
+
+// settleKeyPreview is selectKeyPreview for navigation: an uncached preview loads only once the selection rests on its key.
+func (m *Model) settleKeyPreview() tea.Cmd {
+	if m.SelectedKeyIdx < 0 || m.SelectedKeyIdx >= len(m.Keys) {
+		return nil
 	}
-	return tea.Batch(cmds...)
+	key := m.Keys[m.SelectedKeyIdx].Key
+	if _, ok := m.previewCache[key]; ok {
+		return m.selectKeyPreview()
+	}
+	return tea.Tick(previewSettle, func(time.Time) tea.Msg { return types.PreviewDueMsg{Key: key} })
 }
 
 // loadKeyValue fetches a key's detail value and builds its body off the UI goroutine.
@@ -154,19 +159,19 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		if m.SelectedKeyIdx > 0 {
 			m.SelectedKeyIdx--
-			return m, m.selectKeyPreview()
+			return m, m.settleKeyPreview()
 		}
 	case "down", "j":
 		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys)-1 {
 			m.SelectedKeyIdx++
-			return m, m.selectKeyPreview()
+			return m, m.settleKeyPreview()
 		}
 	case "pgup", "ctrl+u":
 		m.SelectedKeyIdx -= 10
 		if m.SelectedKeyIdx < 0 {
 			m.SelectedKeyIdx = 0
 		}
-		return m, m.selectKeyPreview()
+		return m, m.settleKeyPreview()
 	case "pgdown", "ctrl+d":
 		if len(m.Keys) == 0 {
 			return m, nil
@@ -175,16 +180,16 @@ func (m Model) handleKeysScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.SelectedKeyIdx >= len(m.Keys) {
 			m.SelectedKeyIdx = len(m.Keys) - 1
 		}
-		return m, m.selectKeyPreview()
+		return m, m.settleKeyPreview()
 	case "home", "g":
 		m.SelectedKeyIdx = 0
-		return m, m.selectKeyPreview()
+		return m, m.settleKeyPreview()
 	case "z":
 		m.enterGroupView()
 	case "end", "G":
 		if len(m.Keys) > 0 {
 			m.SelectedKeyIdx = len(m.Keys) - 1
-			return m, m.selectKeyPreview()
+			return m, m.settleKeyPreview()
 		}
 	case "enter":
 		if len(m.Keys) > 0 && m.SelectedKeyIdx < len(m.Keys) {

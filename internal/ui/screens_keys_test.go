@@ -28,6 +28,9 @@ func firstPreviewLoad(t *testing.T, cmd tea.Cmd) types.KeyPreviewLoadedMsg {
 	if batch, ok := msg.(tea.BatchMsg); ok {
 		msg = batch[0]()
 	}
+	if due, ok := msg.(types.PreviewDueMsg); ok {
+		return types.KeyPreviewLoadedMsg{Key: due.Key}
+	}
 	loaded, ok := msg.(types.KeyPreviewLoadedMsg)
 	if !ok {
 		t.Fatalf("expected KeyPreviewLoadedMsg, got %T", msg)
@@ -194,14 +197,18 @@ func TestHandleKeysScreen_Navigation(t *testing.T) {
 			t.Error("expected nil cmd")
 		}
 	})
-	t.Run("rapid j reuses the prefetch already in flight", func(t *testing.T) {
+	t.Run("rapid j loads nothing while the cursor moves", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 5)
 		result, cmd1 := m.handleKeysScreen(keyMsg('j'))
 		m = result.(Model)
-		_, cmd2 := m.handleKeysScreen(keyMsg('j'))
+		result, cmd2 := m.handleKeysScreen(keyMsg('j'))
+		m = result.(Model)
 		assertPreviewLoad(t, cmd1, "b")
-		assertPreviewLoad(t, cmd2, "d")
+		assertPreviewLoad(t, cmd2, "c")
+		if len(m.previewInflight) != 0 {
+			t.Errorf("no fetch starts mid-move: %v", m.previewInflight)
+		}
 	})
 }
 
@@ -220,14 +227,12 @@ func TestSelectKeyPreview(t *testing.T) {
 			t.Error("expected nil cmd")
 		}
 	})
-	t.Run("loads selected key and prefetches neighbors once", func(t *testing.T) {
+	t.Run("loads only the selected key once", func(t *testing.T) {
 		m, _, _ := newTestModel(t)
 		seedKeys(&m, 3)
 		m.SelectedKeyIdx = 1
-		cmd := m.selectKeyPreview()
-		batch, ok := cmd().(tea.BatchMsg)
-		if !ok || len(batch) != 3 {
-			t.Fatalf("expected batch of 3 loads, got %#v", batch)
+		if got := previewLoadKeys(t, m.selectKeyPreview()); !slices.Equal(got, []string{"b"}) {
+			t.Fatalf("expected only b to load, got %v", got)
 		}
 		if again := m.selectKeyPreview(); again != nil {
 			t.Error("expected no duplicate in-flight loads")
@@ -293,7 +298,7 @@ func previewLoadKeys(t *testing.T, cmd tea.Cmd) []string {
 	return keys
 }
 
-func TestSelectKeyPreview_Prefetch(t *testing.T) {
+func TestSelectKeyPreview_NoPrefetch(t *testing.T) {
 	tests := []struct {
 		name     string
 		selected int
@@ -301,13 +306,10 @@ func TestSelectKeyPreview_Prefetch(t *testing.T) {
 		inflight []string
 		want     []string
 	}{
-		{"first key prefetches next", 0, nil, nil, []string{"a", "b"}},
-		{"middle key prefetches both neighbors", 2, nil, nil, []string{"b", "c", "d"}},
-		{"last key prefetches previous", 4, nil, nil, []string{"d", "e"}},
-		{"cached selected only prefetches neighbors", 2, []string{"c"}, nil, []string{"b", "d"}},
-		{"cached neighbors are skipped", 2, []string{"b", "d"}, nil, []string{"c"}},
-		{"everything cached loads nothing", 2, []string{"b", "c", "d"}, nil, nil},
-		{"in-flight keys are not requested twice", 2, nil, []string{"b", "c"}, []string{"d"}},
+		{"first key loads alone", 0, nil, nil, []string{"a"}},
+		{"middle key skips its neighbors", 2, nil, nil, []string{"c"}},
+		{"cached selected loads nothing", 2, []string{"c"}, nil, nil},
+		{"in-flight key is not requested twice", 2, nil, []string{"c"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -326,6 +328,34 @@ func TestSelectKeyPreview_Prefetch(t *testing.T) {
 				t.Errorf("expected loads %v, got %v", tt.want, got)
 			}
 		})
+	}
+}
+
+func TestSettleKeyPreview(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	if m.settleKeyPreview() != nil {
+		t.Error("no keys settles nothing")
+	}
+	seedKeys(&m, 3)
+	m.SelectedKeyIdx = 1
+	due, ok := m.settleKeyPreview()().(types.PreviewDueMsg)
+	if !ok || due.Key != "b" || len(m.previewInflight) != 0 {
+		t.Fatalf("navigation waits before loading: %#v inflight=%v", due, m.previewInflight)
+	}
+	m.SelectedKeyIdx = 2
+	if _, cmd := m.Update(due); cmd != nil {
+		t.Error("a due preview for a key the cursor left loads nothing")
+	}
+	m.SelectedKeyIdx = 1
+	result, cmd := m.Update(due)
+	if got := previewLoadKeys(t, cmd); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("settled key loads: %v", got)
+	}
+	m = result.(Model)
+	m.previewCache["c"] = cachedPreview{rendered: "body"}
+	m.SelectedKeyIdx = 2
+	if cmd := m.settleKeyPreview(); cmd != nil || m.PreviewRendered != "body" {
+		t.Errorf("cached key shows at once: %q", m.PreviewRendered)
 	}
 }
 

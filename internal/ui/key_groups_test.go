@@ -382,3 +382,27 @@ func TestGroupOpenPlaceholderLoadsByGlob(t *testing.T) {
 		t.Errorf("placeholder opens with glob: %+v", msg)
 	}
 }
+
+func TestGroupRowsCache(t *testing.T) {
+	m := groupModel(t, "a:1", "a:2", "b:1", "b:2")
+	m.enterGroupView()
+	first := m.groupRows()
+	if again := m.groupRows(); &again[0] != &first[0] {
+		t.Error("unchanged view reuses its rows")
+	}
+	m.groupOpen["a"] = true
+	if got := rowNames(m.groupRows()); got != "a|├─ 1|└─ 2|b" {
+		t.Errorf("opening a group rebuilds: %q", got)
+	}
+	m.Keys[1].Key = "a:3"
+	m.groupMemo.reset()
+	if got := rowNames(m.groupRows()); got != "a|├─ 1|└─ 3|b" {
+		t.Errorf("reset rebuilds after an in-place rename: %q", got)
+	}
+	m.Keys = m.Keys[:3]
+	if got := rowNames(m.groupRows()); got != "a|├─ 1|└─ 3|b:1" {
+		t.Errorf("fewer keys rebuild: %q", got)
+	}
+	var nilCache *groupCache
+	nilCache.reset()
+}
