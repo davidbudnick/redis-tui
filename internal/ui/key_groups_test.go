@@ -312,11 +312,6 @@ func TestIDPlaceholder(t *testing.T) {
 			t.Errorf("idPlaceholder(%q) = %q, want %q", in, got, want)
 		}
 	}
-	for in, want := range map[string]string{"{0016e4c9-177c-488f}": "{0016e4c9…}", "0016e4c9-177c": "0016e4c9…", "short": "short"} {
-		if got := shortID(in); got != want {
-			t.Errorf("shortID(%q) = %q, want %q", in, got, want)
-		}
-	}
 }
 
 func TestGroupFoldsRepeatedIDs(t *testing.T) {
@@ -341,7 +336,7 @@ func TestGroupFoldsRepeatedIDs(t *testing.T) {
 	if r := byName["cats"]; r.count != 12 || r.glob != `menu:*:cats` {
 		t.Errorf("cats under placeholder = %+v", r)
 	}
-	if r, ok := byName["{00000003…}"]; !ok || r.group || m.Keys[r.keyIdx].Key != "menu:{00000003-0000-4000-8000-000000000000}:cats" {
+	if r, ok := byName["menu:{00000003-0000-4000-8000-000000000000}:cats"]; !ok || r.group || m.Keys[r.keyIdx].Key != "menu:{00000003-0000-4000-8000-000000000000}:cats" {
 		t.Errorf("id leaf = %+v", r)
 	}
 	if _, ok := byName["solo:cats"]; !ok {
