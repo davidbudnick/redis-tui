@@ -53,6 +53,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case types.DetailSearchMsg:
+		return m.handleDetailSearchMsg(msg)
+
 	case types.SearchDebounceMsg:
 		if msg.Seq == m.SearchSeq {
 			pattern := m.Inputs.PatternInput.Value()

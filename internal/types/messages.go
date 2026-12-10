@@ -160,6 +160,13 @@ type StatusClearMsg struct {
 	ID int
 }
 
+// DetailSearchMsg fires when typing in the detail search pauses, then again with the scanned matches.
+type DetailSearchMsg struct {
+	Seq     int
+	Matches []int
+	Scanned bool
+}
+
 type SearchDebounceMsg struct {
 	Seq int
 }

@@ -175,6 +175,10 @@ type Model struct {
 	previewStale    bool
 	detailWrap      *wrapCache
 	detailMatches   []int
+	// detailQuery is the query detailMatches were found for; detailSearchFrom is the cursor when the search opened.
+	detailQuery      string
+	detailSearchFrom int
+	detailSearchSeq  int
 
 	// Live metrics dashboard
 	LiveMetrics       *types.LiveMetrics

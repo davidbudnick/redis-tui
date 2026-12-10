@@ -1282,6 +1282,41 @@ func TestDetailSearch(t *testing.T) {
 			t.Errorf("expected N to wrap back to line 3, got %d", m.DetailCursor)
 		}
 	})
+	t.Run("updates live once typing pauses", func(t *testing.T) {
+		m := press(t, newDetail(t), keyMsg('/'))
+		m = press(t, m, typed("gam")...)
+		seq := m.detailSearchSeq
+		result, _ := m.Update(types.DetailSearchMsg{Seq: seq - 1})
+		if result.(Model).detailMatches != nil {
+			t.Fatal("expected a superseded pause ignored")
+		}
+		result, scan := m.Update(types.DetailSearchMsg{Seq: seq})
+		m = result.(Model)
+		result, _ = m.Update(scan())
+		m = result.(Model)
+		if m.DetailCursor != 2 || m.StatusMsg != `Match 1/1 for "gam"` || !m.Inputs.DetailSearchInput.Focused() {
+			t.Fatalf("expected live jump to line 2 while typing, got cursor %d status %q", m.DetailCursor, m.StatusMsg)
+		}
+		if m = press(t, m, tea.KeyPressMsg{Code: tea.KeyLeft}, enter); m.DetailCursor != 2 || m.Inputs.DetailSearchInput.Focused() {
+			t.Errorf("expected enter to keep the live match, got cursor %d", m.DetailCursor)
+		}
+	})
+	t.Run("clearing the query returns to where the search began", func(t *testing.T) {
+		m := press(t, newDetail(t), keyMsg('/'), keyMsg('b'))
+		result, cmd := m.handleKeyDetailScreen(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		m = result.(Model)
+		var pause tea.Msg
+		for _, c := range cmd().(tea.BatchMsg) {
+			if msg, ok := c().(types.DetailSearchMsg); ok {
+				pause = msg
+			}
+		}
+		result, scan := m.Update(pause)
+		result, _ = result.(Model).Update(scan())
+		if m = result.(Model); m.detailMatches != nil || m.DetailCursor != 0 {
+			t.Errorf("expected no matches and the start cursor, got %v at %d", m.detailMatches, m.DetailCursor)
+		}
+	})
 	t.Run("q and ? type into the query", func(t *testing.T) {
 		m := newDetail(t)
 		m = press(t, m, keyMsg('/'))
