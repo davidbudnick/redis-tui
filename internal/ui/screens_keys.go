@@ -385,20 +385,33 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "enter":
 			m.Inputs.DetailSearchInput.Blur()
-			m.detailMatches = findLines(m.detailWrapped(), m.Inputs.DetailSearchInput.Value())
-			return m.jumpDetailMatch(0), nil
+			m.detailSearchSeq++
+			if q := m.Inputs.DetailSearchInput.Value(); q != m.detailQuery {
+				return m.applyDetailMatches(q, findLines(m.detailWrapped(), q)), nil
+			}
+			return m, nil
 		case "esc":
 			m.Inputs.DetailSearchInput.Blur()
+			m.detailSearchSeq++
 			return m, nil
 		}
+		before := m.Inputs.DetailSearchInput.Value()
 		var cmd tea.Cmd
 		m.Inputs.DetailSearchInput, cmd = m.Inputs.DetailSearchInput.Update(msg)
-		return m, cmd
+		if m.Inputs.DetailSearchInput.Value() == before {
+			return m, cmd
+		}
+		m.detailSearchSeq++
+		seq := m.detailSearchSeq
+		return m, tea.Batch(cmd, tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
+			return types.DetailSearchMsg{Seq: seq}
+		}))
 	}
 	switch msg.String() {
 	case "/":
 		m.Inputs.DetailSearchInput.SetValue("")
 		m.Inputs.DetailSearchInput.Focus()
+		m.detailSearchFrom, m.detailQuery = m.DetailCursor, ""
 	case "n":
 		return m.jumpDetailMatch(1), nil
 	case "N":
@@ -576,6 +589,30 @@ func findLines(lines []string, q string) []int {
 		}
 	}
 	return out
+}
+
+// handleDetailSearchMsg scans the detail body off the UI goroutine once typing pauses, then jumps to the first match.
+func (m Model) handleDetailSearchMsg(msg types.DetailSearchMsg) (tea.Model, tea.Cmd) {
+	if msg.Seq != m.detailSearchSeq || m.Screen != types.ScreenKeyDetail {
+		return m, nil
+	}
+	q := m.Inputs.DetailSearchInput.Value()
+	if !msg.Scanned {
+		lines := m.detailWrapped()
+		return m, func() tea.Msg {
+			return types.DetailSearchMsg{Seq: msg.Seq, Matches: findLines(lines, q), Scanned: true}
+		}
+	}
+	return m.applyDetailMatches(q, msg.Matches), nil
+}
+
+// applyDetailMatches stores the matches for q and jumps to the first one from where the search began.
+func (m Model) applyDetailMatches(q string, matches []int) Model {
+	m.detailQuery, m.detailMatches = q, matches
+	m.DetailCursor = m.detailSearchFrom
+	m.syncDetailScroll()
+	m.StatusMsg = ""
+	return m.jumpDetailMatch(0)
 }
 
 // jumpDetailMatch moves the cursor to the first match at or after it (dir 0), the next (1), or the previous (-1), wrapping around.
