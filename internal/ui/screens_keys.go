@@ -388,12 +388,13 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			m.Inputs.DetailSearchInput.Blur()
 			m.detailSearchSeq++
-			if q := m.Inputs.DetailSearchInput.Value(); q != m.detailQuery {
-				return m.applyDetailMatches(q, findMatches(m.detailValueContent(), q)), nil
+			if m.Inputs.DetailSearchInput.Value() != m.detailQuery {
+				return m.handleDetailSearchMsg(types.DetailSearchMsg{Seq: m.detailSearchSeq})
 			}
 			return m, nil
 		case "esc":
 			m.Inputs.DetailSearchInput.Blur()
+			m.Inputs.DetailSearchInput.SetValue(m.detailQuery)
 			m.detailSearchSeq++
 			return m, nil
 		}
@@ -410,6 +411,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.Inputs.DetailSearchInput.SetValue("")
 		m.Inputs.DetailSearchInput.Focus()
+		m.detailSearchSeq++
 		m.detailSearchFrom, m.detailQuery = m.DetailCursor, ""
 		m.detailHits, m.detailMatches = nil, nil
 	case "n":
@@ -590,14 +592,14 @@ func (m Model) handleDetailSearchMsg(msg types.DetailSearchMsg) (tea.Model, tea.
 	if msg.Seq != m.detailSearchSeq || m.Screen != types.ScreenKeyDetail {
 		return m, nil
 	}
-	q := m.Inputs.DetailSearchInput.Value()
 	if !msg.Scanned {
+		q := m.Inputs.DetailSearchInput.Value()
 		content := m.detailValueContent()
 		return m, func() tea.Msg {
-			return types.DetailSearchMsg{Seq: msg.Seq, Matches: findMatches(content, q), Scanned: true}
+			return types.DetailSearchMsg{Seq: msg.Seq, Query: q, Matches: findMatches(content, q), Scanned: true}
 		}
 	}
-	return m.applyDetailMatches(q, msg.Matches), nil
+	return m.applyDetailMatches(msg.Query, msg.Matches), nil
 }
 
 // applyDetailMatches stores the hits for q and jumps to the first one from where the search began.
@@ -611,7 +613,7 @@ func (m Model) applyDetailMatches(q string, hits []types.DetailMatch) Model {
 
 // jumpDetailMatch moves the cursor to the first match at or after it (dir 0), the next (1), or the previous (-1), wrapping around.
 func (m Model) jumpDetailMatch(dir int) Model {
-	q := m.Inputs.DetailSearchInput.Value()
+	q := m.detailQuery
 	if w := m.detailLayout(); w.width != m.detailMatchWidth {
 		m.detailMatches, m.detailMatchWidth = matchRows(w, m.detailHits), w.width
 	}

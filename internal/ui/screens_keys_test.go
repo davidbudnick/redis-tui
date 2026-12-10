@@ -1246,8 +1246,12 @@ func TestDetailSearch(t *testing.T) {
 	press := func(t *testing.T, m Model, keys ...tea.KeyPressMsg) Model {
 		t.Helper()
 		for _, k := range keys {
-			result, _ := m.handleKeyDetailScreen(k)
+			result, cmd := m.handleKeyDetailScreen(k)
 			m = result.(Model)
+			if k.Code == tea.KeyEnter && cmd != nil {
+				result, _ = m.Update(cmd())
+				m = result.(Model)
+			}
 		}
 		return m
 	}
@@ -1281,6 +1285,59 @@ func TestDetailSearch(t *testing.T) {
 		}
 		if m = press(t, m, keyMsg('N')); m.DetailCursor != 3 {
 			t.Errorf("expected N to wrap back to line 3, got %d", m.DetailCursor)
+		}
+	})
+	t.Run("enter scans off the UI goroutine and drops stale results", func(t *testing.T) {
+		m := press(t, newDetail(t), append([]tea.KeyPressMsg{keyMsg('/')}, typed("beta")...)...)
+		result, cmd := m.handleKeyDetailScreen(enter)
+		m = result.(Model)
+		if cmd == nil || m.detailHits != nil || m.DetailCursor != 0 {
+			t.Fatalf("expected enter to queue a scan without hits, got cmd %v hits %v", cmd != nil, m.detailHits)
+		}
+		scanned := cmd()
+		tests := []struct {
+			name   string
+			bump   bool
+			cursor int
+			status string
+		}{
+			{"stale result dropped", true, 0, ""},
+			{"current result applied", false, 1, `Match 1/2 for "beta"`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				mm := m
+				if tt.bump {
+					mm.detailSearchSeq++
+				}
+				result, _ := mm.Update(scanned)
+				if got := result.(Model); got.DetailCursor != tt.cursor || got.StatusMsg != tt.status {
+					t.Errorf("expected cursor %d status %q, got %d %q", tt.cursor, tt.status, got.DetailCursor, got.StatusMsg)
+				}
+			})
+		}
+	})
+	t.Run("esc restores the applied query", func(t *testing.T) {
+		tests := []struct {
+			name, prior, want, status string
+		}{
+			{"after an edit", "beta", "beta", `Match 2/2 for "beta"`},
+			{"with no prior search", "", "", ""},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				m := press(t, newDetail(t), append([]tea.KeyPressMsg{keyMsg('/')}, typed(tt.prior)...)...)
+				if tt.prior != "" {
+					result, scan := m.Update(types.DetailSearchMsg{Seq: m.detailSearchSeq})
+					result, _ = result.(Model).Update(scan())
+					m = result.(Model)
+				}
+				m = press(t, m, typed("zz")...)
+				m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEsc}, keyMsg('n'))
+				if got := m.Inputs.DetailSearchInput.Value(); got != tt.want || m.StatusMsg != tt.status {
+					t.Errorf("expected input %q status %q, got %q %q", tt.want, tt.status, got, m.StatusMsg)
+				}
+			})
 		}
 	})
 	t.Run("updates live once typing pauses", func(t *testing.T) {
