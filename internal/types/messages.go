@@ -48,6 +48,8 @@ type GroupKeysLoadedMsg struct {
 	Keys    []RedisKey
 	More    bool
 	Err     error
+	// Gen is the key-list generation the scan started in; a reload in between drops it.
+	Gen int
 }
 
 type KeyValueLoadedMsg struct {

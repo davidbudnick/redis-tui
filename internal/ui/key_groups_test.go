@@ -163,6 +163,10 @@ func TestGroupOpenLoadsMissingKeys(t *testing.T) {
 	if m = got.(Model); !strings.Contains(m.StatusMsg, `first 1 keys matching "m*"`) {
 		t.Errorf("capped group load = %q", m.StatusMsg)
 	}
+	got, _ = m.Update(types.GroupKeysLoadedMsg{Pattern: "m*", Keys: []types.RedisKey{{Key: "m:old"}}, Gen: m.previewGen - 1})
+	if m = got.(Model); len(m.Keys) != 3 {
+		t.Error("a group scan from before a reload is dropped")
+	}
 	got, _ = m.Update(types.GroupKeysLoadedMsg{Err: errors.New("boom")})
 	if m = got.(Model); !strings.Contains(m.StatusMsg, "boom") || len(m.Keys) != 3 {
 		t.Errorf("group load error = %q", m.StatusMsg)
@@ -378,7 +382,7 @@ func TestGroupOpenPlaceholderLoadsByGlob(t *testing.T) {
 	m.groupIdx = 1
 	m, cmd := pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
 	msg, ok := cmd().(types.GroupKeysLoadedMsg)
-	if !m.groupOpen["a:<id>"] || !ok || msg.Pattern != "a:**" {
+	if !m.groupOpen["a:<id>"] || !ok || msg.Pattern != "a:*:*" {
 		t.Errorf("placeholder opens with glob: %+v", msg)
 	}
 }
@@ -402,6 +406,17 @@ func TestGroupRowsCache(t *testing.T) {
 	m.Keys = m.Keys[:3]
 	if got := rowNames(m.groupRows()); got != "a|├─ 1|└─ 3|b:1" {
 		t.Errorf("fewer keys rebuild: %q", got)
+	}
+	m = groupModel(t, "a:1", "a:2", "b:1", "b:2")
+	m.enterGroupView()
+	m.groupOpen["a"], m.groupOpen["b"] = true, true
+	m.groupRows()
+	m.SortBy, m.SortAsc = "ttl", false
+	m.sortKeys()
+	for _, r := range m.groupRows() {
+		if r.keyIdx >= 0 && m.Keys[r.keyIdx].Key != r.path {
+			t.Errorf("after a sort row %q points at %q", r.path, m.Keys[r.keyIdx].Key)
+		}
 	}
 	var nilCache *groupCache
 	nilCache.reset()

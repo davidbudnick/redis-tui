@@ -45,6 +45,12 @@ func TestLoadGroupKeys(t *testing.T) {
 	if got.Err != nil || got.Pattern != "m:{a}:*" || len(got.Keys) != 2 {
 		t.Errorf("group keys = %+v", got)
 	}
+	maxGroupKeys = 1
+	got = cmds.LoadGroupKeys("m:{a}:*")().(types.GroupKeysLoadedMsg)
+	maxGroupKeys = 50000
+	if len(got.Keys) != 1 || !got.More {
+		t.Errorf("capped group keys = %+v", got)
+	}
 	mock.ScanError = errors.New("scan failed")
 	if got := cmds.LoadGroupKeys("m:")().(types.GroupKeysLoadedMsg); got.Err == nil {
 		t.Error("scan error must surface")

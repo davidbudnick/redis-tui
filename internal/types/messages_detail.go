@@ -10,6 +10,15 @@ type DetailSearchMsg struct {
 	Raw string
 }
 
+// DetailPageMsg carries detail entries [From, To) rendered off the UI goroutine for detail load Gen; All jumps to the end once shown.
+type DetailPageMsg struct {
+	Gen  int
+	From int
+	To   int
+	Raw  string
+	All  bool
+}
+
 // DetailMatch is a search hit at a rune offset within one line of the unwrapped detail body.
 type DetailMatch struct {
 	Line   int

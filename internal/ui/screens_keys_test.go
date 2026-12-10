@@ -1610,8 +1610,16 @@ func TestDetailPaging(t *testing.T) {
 	press := func(t *testing.T, m Model, keys ...tea.KeyPressMsg) Model {
 		t.Helper()
 		for _, k := range keys {
-			result, _ := m.handleKeyDetailScreen(k)
+			result, cmd := m.handleKeyDetailScreen(k)
 			m = result.(Model)
+			for cmd != nil {
+				page, ok := cmd().(types.DetailPageMsg)
+				if !ok {
+					break
+				}
+				result, cmd = m.Update(page)
+				m = result.(Model)
+			}
 		}
 		return m
 	}
@@ -1656,6 +1664,26 @@ func TestDetailPaging(t *testing.T) {
 	result, _ = result.(Model).Update(scan())
 	if m = result.(Model); m.detailShown != 130 || !strings.Contains(m.detailWrapped()[m.DetailCursor], "f120") {
 		t.Errorf("search renders the unseen pages and lands on the match: shown %d", m.detailShown)
+	}
+	m = load(t, 130)
+	result, cmd := m.handleKeyDetailScreen(keyMsg('j'))
+	m = result.(Model)
+	if cmd == nil || !m.detailPending || m.detailShown != detailPageEntries {
+		t.Fatalf("a page renders off the UI goroutine: pending %v shown %d", m.detailPending, m.detailShown)
+	}
+	if result, again := m.handleKeyDetailScreen(keyMsg('j')); again != nil || result.(Model).detailShown != detailPageEntries {
+		t.Error("no second page starts while one renders")
+	}
+	page := cmd().(types.DetailPageMsg)
+	stale := page
+	stale.Gen--
+	if result, _ := m.Update(stale); !result.(Model).detailPending {
+		t.Error("a page from an earlier load is dropped")
+	}
+	moved := page
+	moved.From = 0
+	if result, _ := m.Update(moved); result.(Model).detailPending || result.(Model).detailShown != detailPageEntries {
+		t.Error("a page that no longer continues the body is dropped and frees the next request")
 	}
 	tv := types.RedisValue{Type: types.KeyTypeList, ListValue: []string{"a"}, Truncated: true, TotalCount: 9}
 	if got := finishDetail(tv, detailBody(tv, 1)); got != "0. a\n(truncated — 9 total)" {

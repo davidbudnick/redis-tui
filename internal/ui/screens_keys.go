@@ -385,6 +385,7 @@ func (m *Model) sortKeys() {
 		}
 		return !less
 	})
+	m.groupMemo.reset()
 }
 
 func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -544,8 +545,8 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		if m.DetailCursor+1 < m.detailContentLines() {
 			m.DetailCursor++
-			m.growDetail(false)
 			m.syncDetailScroll()
+			return m, m.growDetail(false)
 		}
 	case "pgup", "ctrl+u":
 		m.DetailCursor -= 10
@@ -558,15 +559,15 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if last := m.detailLastLine(); m.DetailCursor > last {
 			m.DetailCursor = last
 		}
-		m.growDetail(false)
 		m.syncDetailScroll()
+		return m, m.growDetail(false)
 	case "home", "g":
 		m.DetailCursor = 0
 		m.syncDetailScroll()
 	case "end", "G":
-		m.growDetail(true)
 		m.DetailCursor = m.detailLastLine()
 		m.syncDetailScroll()
+		return m, m.growDetail(true)
 	case "esc", "backspace":
 		if m.CurrentKey != nil {
 			m.dropPreview(m.CurrentKey.Key)
@@ -654,19 +655,41 @@ func (m Model) jumpDetailMatch(dir int) Model {
 	return m
 }
 
-// growDetail renders the next page of collection entries once the cursor nears the end of what is shown, or every entry when all is set.
-func (m *Model) growDetail(all bool) {
-	if m.detailShown >= m.detailTotal || !all && m.DetailCursor+2*detailMaxVisible(m.Height) < m.detailContentLines() {
-		return
+// growDetail renders the next page of collection entries off the UI goroutine once the cursor nears the end of what is shown,
+// or every remaining entry when all is set.
+func (m *Model) growDetail(all bool) tea.Cmd {
+	if m.detailPending || m.detailShown >= m.detailTotal || !all && m.DetailCursor+2*detailMaxVisible(m.Height) < m.detailContentLines() {
+		return nil
 	}
-	n, write := detailEntries(m.CurrentValue)
-	to := min(m.detailShown+detailPageEntries, n)
+	m.detailPending = true
+	value, from, gen := m.CurrentValue, m.detailShown, m.detailGen
+	to := min(from+detailPageEntries, m.detailTotal)
 	if all {
-		to = n
+		to = m.detailTotal
 	}
-	m.detailRaw += renderDetailEntries(write, m.detailShown, to)
-	m.detailShown = to
+	return func() tea.Msg {
+		_, write := detailEntries(value)
+		return types.DetailPageMsg{Gen: gen, From: from, To: to, Raw: renderDetailEntries(write, from, to), All: all}
+	}
+}
+
+// handleDetailPageMsg appends a rendered page when it continues the current detail body, then keeps paging if the cursor is still near the end.
+func (m Model) handleDetailPageMsg(msg types.DetailPageMsg) (tea.Model, tea.Cmd) {
+	if msg.Gen != m.detailGen {
+		return m, nil
+	}
+	m.detailPending = false
+	if msg.From != m.detailShown {
+		return m, nil
+	}
+	m.detailRaw += msg.Raw
+	m.detailShown = msg.To
 	m.DetailRendered = finishDetail(m.CurrentValue, m.detailRaw)
+	if msg.All {
+		m.DetailCursor = m.detailLastLine()
+	}
+	m.syncDetailScroll()
+	return m, m.growDetail(false)
 }
 
 // syncDetailScroll keeps DetailScroll aligned so DetailCursor stays visible.
