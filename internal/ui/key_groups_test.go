@@ -163,7 +163,7 @@ func TestGroupOpenLoadsMissingKeys(t *testing.T) {
 	if m = got.(Model); !strings.Contains(m.StatusMsg, `first 1 keys matching "m*"`) {
 		t.Errorf("capped group load = %q", m.StatusMsg)
 	}
-	got, _ = m.Update(types.GroupKeysLoadedMsg{Pattern: "m*", Keys: []types.RedisKey{{Key: "m:old"}}, Gen: m.previewGen - 1})
+	got, _ = m.Update(types.GroupKeysLoadedMsg{Pattern: "m*", Keys: []types.RedisKey{{Key: "m:old"}}, Gen: m.keysGen - 1})
 	if m = got.(Model); len(m.Keys) != 3 {
 		t.Error("a group scan from before a reload is dropped")
 	}
@@ -382,8 +382,13 @@ func TestGroupOpenPlaceholderLoadsByGlob(t *testing.T) {
 	m.groupIdx = 1
 	m, cmd := pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
 	msg, ok := cmd().(types.GroupKeysLoadedMsg)
-	if !m.groupOpen["a:<id>"] || !ok || msg.Pattern != "a:*:*" {
+	if !m.groupOpen["a:<id>"] || !ok || msg.Pattern != "a:*" {
 		t.Errorf("placeholder opens with glob: %+v", msg)
+	}
+	m.groupIdx = 2
+	m, cmd = pressGroup(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+	if msg, _ = cmd().(types.GroupKeysLoadedMsg); !m.groupOpen["a:<id>:b"] || msg.Pattern != "a:*:b" {
+		t.Errorf("a folded leaf group scans keys that end at it: %+v", msg)
 	}
 }
 

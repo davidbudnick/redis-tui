@@ -24,6 +24,7 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 	} else {
 		if m.KeyCursor == 0 {
 			m.Keys = msg.Keys
+			m.keysGen++
 			m.SelectedKeyIdx = 0
 			m.resetPreviews()
 		} else {
@@ -38,7 +39,7 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 
 // handleGroupKeysLoadedMsg merges the keys of an opened group into the loaded list.
 func (m Model) handleGroupKeysLoadedMsg(msg types.GroupKeysLoadedMsg) (tea.Model, tea.Cmd) {
-	if msg.Gen != m.previewGen {
+	if msg.Gen != m.keysGen {
 		return m, nil
 	}
 	if msg.Err != nil {
@@ -84,7 +85,7 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 		m.detailTotal, _ = detailEntries(msg.Value)
 		m.detailRaw, m.detailShown = raw, min(m.detailTotal, detailPageEntries)
 		m.detailGen++
-		m.detailPending = false
+		m.detailPending, m.detailWantAll = false, false
 		m.DetailRendered = finishDetail(msg.Value, raw)
 		m.DetailScroll = 0
 		m.DetailCursor = 0

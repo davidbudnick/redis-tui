@@ -1685,6 +1685,24 @@ func TestDetailPaging(t *testing.T) {
 	if result, _ := m.Update(moved); result.(Model).detailPending || result.(Model).detailShown != detailPageEntries {
 		t.Error("a page that no longer continues the body is dropped and frees the next request")
 	}
+	for _, from := range []int{page.From, 0} {
+		result, _ = m.handleKeyDetailScreen(keyMsg('G'))
+		g := result.(Model)
+		if !g.detailWantAll {
+			t.Fatal("G while a page renders is remembered")
+		}
+		late := page
+		late.From = from
+		result, cmd = g.Update(late)
+		g = result.(Model)
+		if cmd == nil {
+			t.Fatalf("the remembered G renders the rest once the page lands (from %d)", from)
+		}
+		result, _ = g.Update(cmd())
+		if g = result.(Model); g.detailShown != 130 || g.DetailCursor != g.detailLastLine() {
+			t.Errorf("G after a pending page: shown %d cursor %d", g.detailShown, g.DetailCursor)
+		}
+	}
 	tv := types.RedisValue{Type: types.KeyTypeList, ListValue: []string{"a"}, Truncated: true, TotalCount: 9}
 	if got := finishDetail(tv, detailBody(tv, 1)); got != "0. a\n(truncated — 9 total)" {
 		t.Errorf("finish = %q", got)

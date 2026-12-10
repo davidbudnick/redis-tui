@@ -45,8 +45,11 @@ func TestLoadGroupKeys(t *testing.T) {
 	if got.Err != nil || got.Pattern != "m:{a}:*" || len(got.Keys) != 2 {
 		t.Errorf("group keys = %+v", got)
 	}
+	if got := cmds.LoadGroupKeys("m:{a}:list", "m:{a}:list:*")().(types.GroupKeysLoadedMsg); len(got.Keys) != 1 || got.Pattern != "m:{a}:list" {
+		t.Errorf("keys ending at the group = %+v", got)
+	}
 	maxGroupKeys = 1
-	got = cmds.LoadGroupKeys("m:{a}:*")().(types.GroupKeysLoadedMsg)
+	got = cmds.LoadGroupKeys("m:{a}:*", "m:{b}:*")().(types.GroupKeysLoadedMsg)
 	maxGroupKeys = 50000
 	if len(got.Keys) != 1 || !got.More {
 		t.Errorf("capped group keys = %+v", got)
