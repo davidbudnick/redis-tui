@@ -58,18 +58,18 @@ func TestGroupRowsTree(t *testing.T) {
 	m := groupModel(t, "app-v1:s1:a", "app-v1:s1:b", "app-v1:v2:c", "app-v1", "solo")
 	m.groupSep = ":"
 	m.groupOpen = map[string]bool{"app-v1": true, "app-v1:s1": true}
-	want := "app-v1|├─ app-v1|├─ s1|│  ├─ a|│  └─ b|└─ v2|solo"
+	want := "app-v1|├─ app-v1|├─ s1|│  ├─ a|│  └─ b|└─ v2:c|solo"
 	if got := rowNames(m.groupRows()); got != want {
 		t.Errorf("rows = %q\nwant   %q", got, want)
 	}
 	rows := m.groupRows()
-	if !rows[0].group || rows[0].count != 4 || rows[2].count != 2 || rows[3].keyIdx != 0 || rows[1].keyIdx != 3 {
+	if !rows[0].group || rows[0].count != 4 || rows[2].count != 2 || rows[3].keyIdx != 0 || rows[1].keyIdx != 3 || rows[5].group || rows[5].keyIdx != 2 {
 		t.Errorf("row data = %+v", rows)
 	}
 }
 
 func TestGroupViewNavigation(t *testing.T) {
-	m := groupModel(t, "app:users:1", "app:users:2", "app:cache:x", "zed")
+	m := groupModel(t, "app:users:1", "app:users:2", "app:cache:x", "zed", "app:cache:y")
 	m.SelectedKeyIdx = 1
 	m, _ = pressGroup(t, m, keyMsg('z'))
 	if !m.groupView || m.groupSep != ":" || len(m.groupOpen) != 0 || rowNames(m.groupRows()) != "app|zed" {
