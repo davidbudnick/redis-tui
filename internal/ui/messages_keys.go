@@ -38,6 +38,9 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 
 // handleGroupKeysLoadedMsg merges the keys of an opened group into the loaded list.
 func (m Model) handleGroupKeysLoadedMsg(msg types.GroupKeysLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.Gen != m.previewGen {
+		return m, nil
+	}
 	if msg.Err != nil {
 		slog.Error("Failed to load group keys", "pattern", msg.Pattern, "error", msg.Err)
 		m.StatusMsg = "Error: " + msg.Err.Error()
@@ -80,6 +83,8 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 		}
 		m.detailTotal, _ = detailEntries(msg.Value)
 		m.detailRaw, m.detailShown = raw, min(m.detailTotal, detailPageEntries)
+		m.detailGen++
+		m.detailPending = false
 		m.DetailRendered = finishDetail(msg.Value, raw)
 		m.DetailScroll = 0
 		m.DetailCursor = 0

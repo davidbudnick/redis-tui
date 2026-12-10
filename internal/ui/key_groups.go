@@ -380,7 +380,15 @@ func (m Model) openGroup(path, glob string) (Model, tea.Cmd, bool) {
 	if m.KeyCursor == 0 || (m.KeyPattern != "" && m.KeyPattern != "*") {
 		return m, nil, true
 	}
-	return m, m.Cmds.LoadGroupKeys(glob + "*"), true
+	load, gen := m.Cmds.LoadGroupKeys(glob+globEscaper.Replace(m.groupSep)+"*"), m.previewGen
+	return m, func() tea.Msg {
+		msg := load()
+		if g, ok := msg.(types.GroupKeysLoadedMsg); ok {
+			g.Gen = gen
+			msg = g
+		}
+		return msg
+	}, true
 }
 
 // moveGroup selects row i, syncing the list selection and preview when it is a key.

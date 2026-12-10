@@ -172,6 +172,9 @@ type Model struct {
 	detailRaw   string
 	detailShown int
 	detailTotal int
+	// detailGen counts detail loads; detailPending is set while a page renders off the UI goroutine.
+	detailGen     int
+	detailPending bool
 
 	previewCache    map[string]cachedPreview
 	previewInflight map[string]bool

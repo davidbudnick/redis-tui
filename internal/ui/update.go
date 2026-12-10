@@ -55,6 +55,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case types.DetailSearchMsg:
 		return m.handleDetailSearchMsg(msg)
+	case types.DetailPageMsg:
+		return m.handleDetailPageMsg(msg)
 
 	case types.SearchDebounceMsg:
 		if msg.Seq == m.SearchSeq {

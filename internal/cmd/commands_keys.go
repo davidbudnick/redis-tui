@@ -22,7 +22,7 @@ func (c *Commands) LoadKeys(pattern string, cursor uint64, count int64) tea.Cmd 
 }
 
 // maxGroupKeys caps how many keys LoadGroupKeys gathers for one pattern.
-const maxGroupKeys = 50000
+var maxGroupKeys = 50000
 
 // LoadGroupKeys scans every key matching the glob pattern, up to maxGroupKeys.
 func (c *Commands) LoadGroupKeys(pattern string) tea.Cmd {
@@ -39,7 +39,8 @@ func (c *Commands) LoadGroupKeys(pattern string) tea.Cmd {
 			}
 			all, cursor = append(all, keys...), next
 		}
-		return types.GroupKeysLoadedMsg{Pattern: pattern, Keys: all, More: cursor != 0}
+		more := cursor != 0 || len(all) > maxGroupKeys
+		return types.GroupKeysLoadedMsg{Pattern: pattern, Keys: all[:min(len(all), maxGroupKeys)], More: more}
 	}
 }
 
