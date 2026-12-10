@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -522,10 +524,16 @@ func seedJSON(ctx context.Context, rdb redis.Cmdable) {
 	fmt.Printf("  json (native): %d keys\n", len(jsons))
 }
 
+// demoHex returns 32 stable hex characters derived from s.
+func demoHex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:16])
+}
+
 // demoID returns a stable UUID-shaped id for the i-th generated record.
 func demoID(i int) string {
-	h := uint64(i+1) * 0x9e3779b97f4a7c15
-	return fmt.Sprintf("%08x-%04x-4%03x-8%03x-%012x", uint32(h>>32), uint16(h>>16), uint16(h)&0xfff, uint16(h>>4)&0xfff, h&0xffffffffffff)
+	h := demoHex(fmt.Sprint("menu", i))
+	return h[0:8] + "-" + h[8:12] + "-4" + h[13:16] + "-8" + h[17:20] + "-" + h[20:32]
 }
 
 // zstdBytes compresses b with zstd.
@@ -560,7 +568,7 @@ func seedLoad(ctx context.Context, rdb redis.Cmdable, n int) {
 	seedMenus(ctx, rdb, n)
 	pipe := rdb.Pipeline()
 	for i := range n {
-		pipe.Set(ctx, fmt.Sprintf("session:%032x", uint64(i+1)*0x9e3779b97f4a7c15), "active", time.Hour)
+		pipe.Set(ctx, "session:"+demoHex(fmt.Sprint("session", i)), "active", time.Hour)
 		if pipe.Len() >= pipeBatch {
 			must(execPipe(ctx, pipe))
 		}
