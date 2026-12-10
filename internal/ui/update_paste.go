@@ -25,6 +25,13 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 			return types.SearchDebounceMsg{Seq: seq}
 		})
 		return m, tea.Batch(inputCmd, debounceCmd)
+	case types.ScreenKeyDetail:
+		if !m.Inputs.DetailSearchInput.Focused() {
+			return m, nil
+		}
+		inputCmd := pasteInto(&m.Inputs.DetailSearchInput, msg)
+		pause := m.scheduleDetailSearch()
+		return m, tea.Batch(inputCmd, pause)
 	case types.ScreenAddKey:
 		return m, pasteIntoSlice(m.AddKeyInputs, msg)
 	case types.ScreenAddToCollection:

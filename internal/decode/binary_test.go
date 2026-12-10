@@ -1,6 +1,7 @@
 package decode
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -304,4 +305,79 @@ func containsAll(s string, parts []string) bool {
 		}
 	}
 	return true
+}
+
+// repeatedVarints encodes n varint fields numbered 1 with values 0..n-1.
+func repeatedVarints(n int) []byte {
+	var b []byte
+	for i := range n {
+		b = append(b, encodeVarintField(1, uint64(i))...)
+	}
+	return b
+}
+
+func TestTryBinaryFull_KeepsEveryField(t *testing.T) {
+	raw := repeatedVarints(maxFields + 1000)
+	full, ok := TryBinaryFull(raw)
+	if !ok || strings.Contains(full.Text, "more fields") || !strings.Contains(full.Text, "1: 5999\n") {
+		t.Errorf("TryBinaryFull dropped fields: ok=%v tail=%q", ok, full.Text[max(len(full.Text)-40, 0):])
+	}
+}
+
+func TestTryBinary_FullVersusPreview(t *testing.T) {
+	fields := repeatedVarints(maxFields + 1000)
+	longText := strings.Repeat("word ", maxDecodeText/5+100) + "tail-marker"
+	var kryo []byte
+	for i := range maxDecodeText / 8 {
+		kryo = append(kryo, fmt.Sprintf("\x00item-%05d", i)...)
+	}
+	tests := []struct {
+		name, format        string
+		raw                 []byte
+		previewHas, fullHas string
+		previewLacks        string
+	}{
+		{"protobuf", "protobuf", fields, "… more fields", "1: 5999\n", "1: 5999\n"},
+		{"s2+protobuf", "s2+protobuf", s2.Encode(nil, fields), "… more fields", "1: 5999\n", "1: 5999\n"},
+		{"gzip+protobuf", "gzip+protobuf", gz(t, fields), "… more fields", "1: 5999\n", "1: 5999\n"},
+		{"gzip+text", "gzip+text", gz(t, []byte(longText)), truncatedMarker, "tail-marker", "tail-marker"},
+		{"gzip+binary", "gzip+binary", gz(t, kryo), truncatedMarker, fmt.Sprintf("item-%05d", maxDecodeText/8-1), fmt.Sprintf("item-%05d", maxDecodeText/8-1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			preview, ok := TryBinary(tt.raw)
+			if !ok || preview.Format != tt.format || !strings.Contains(preview.Text, tt.previewHas) || strings.Contains(preview.Text, tt.previewLacks) {
+				t.Errorf("preview: ok=%v format=%s len=%d", ok, preview.Format, len(preview.Text))
+			}
+			if len(preview.Text) > 2*maxDecodeText {
+				t.Errorf("preview exceeded its cap: %d bytes", len(preview.Text))
+			}
+			full, ok := TryBinaryFull(tt.raw)
+			if !ok || full.Format != tt.format || !strings.Contains(full.Text, tt.fullHas) || strings.Contains(full.Text, tt.previewHas) {
+				t.Errorf("full: ok=%v format=%s len=%d", ok, full.Format, len(full.Text))
+			}
+		})
+	}
+}
+
+func TestWriteMessage_FieldCapOnlyInPreview(t *testing.T) {
+	tests := []struct {
+		name   string
+		raw    []byte
+		limit  int
+		suffix string
+	}{
+		{"preview stops at the field cap", repeatedVarints(maxFields + 1), maxDecodeText, "… more fields\n"},
+		{"full renders every field", repeatedVarints(maxFields + 1), maxDecodeText + 1, "1: 5000\n"},
+		{"full still honors its byte limit", repeatedVarints(maxDecodeText), maxDecodeText + 1, "… truncated\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sb strings.Builder
+			writeMessage(&sb, tt.raw, 0, tt.limit)
+			if !strings.HasSuffix(sb.String(), tt.suffix) {
+				t.Errorf("tail = %q, want suffix %q", sb.String()[sb.Len()-30:], tt.suffix)
+			}
+		})
+	}
 }

@@ -216,3 +216,45 @@ func TestUpdate_PasteMsg_ScreenWithoutInputs(t *testing.T) {
 		t.Error("expected nil cmd")
 	}
 }
+
+func TestUpdate_PasteMsg_KeyDetailSearch(t *testing.T) {
+	newDetail := func(t *testing.T) Model {
+		m, _, _ := newTestModel(t)
+		m.Screen = types.ScreenKeyDetail
+		m.CurrentKey = &types.RedisKey{Key: "k", Type: types.KeyTypeString}
+		m.DetailRendered = "alpha\nbeta\ngamma"
+		return m
+	}
+	t.Run("focused search takes the paste and searches once it pauses", func(t *testing.T) {
+		m := newDetail(t)
+		m.Inputs.DetailSearchInput.Focus()
+		result, cmd := m.Update(pasteMsg("gam"))
+		m = result.(Model)
+		if got := m.Inputs.DetailSearchInput.Value(); got != "gam" {
+			t.Fatalf("expected pasted query, got %q", got)
+		}
+		var pause tea.Msg
+		for _, c := range cmd().(tea.BatchMsg) {
+			if c == nil {
+				continue
+			}
+			if msg, ok := c().(types.DetailSearchMsg); ok {
+				pause = msg
+			}
+		}
+		if pause == nil || pause.(types.DetailSearchMsg).Seq != m.detailSearchSeq {
+			t.Fatalf("expected a pending search for the current seq, got %+v", pause)
+		}
+		result, scan := m.Update(pause)
+		result, _ = result.(Model).Update(scan())
+		if m = result.(Model); m.DetailCursor != 2 || m.StatusMsg != `Match 1/1 for "gam"` {
+			t.Errorf("expected a jump to the pasted match, got cursor %d status %q", m.DetailCursor, m.StatusMsg)
+		}
+	})
+	t.Run("unfocused detail ignores paste", func(t *testing.T) {
+		result, cmd := newDetail(t).Update(pasteMsg("gam"))
+		if got := result.(Model).Inputs.DetailSearchInput.Value(); got != "" || cmd != nil {
+			t.Errorf("expected paste ignored, got %q", got)
+		}
+	})
+}

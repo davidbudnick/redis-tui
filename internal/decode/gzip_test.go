@@ -198,3 +198,24 @@ func TestExtractStringsCapsLongRun(t *testing.T) {
 		t.Errorf("extractStrings short = %q, cut=%v", got, cut)
 	}
 }
+
+func TestGzipPreviewCapsText(t *testing.T) {
+	long := strings.Repeat("word ", maxDecodeText/5+100)
+	tests := []struct {
+		name    string
+		decode  func([]byte) (Result, bool)
+		wantLen int
+		cut     bool
+	}{
+		{"preview keeps the small cap", GzipPreview, maxDecodeText + len(truncatedMarker) + 1, true},
+		{"full returns the whole body", Gzip, len(long), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, ok := tt.decode(gz(t, []byte(long)))
+			if !ok || len(res.Text) != tt.wantLen || strings.HasSuffix(res.Text, truncatedMarker) != tt.cut {
+				t.Errorf("ok=%v len=%d want %d cut=%v", ok, len(res.Text), tt.wantLen, tt.cut)
+			}
+		})
+	}
+}

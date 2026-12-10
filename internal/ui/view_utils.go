@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
@@ -202,15 +203,25 @@ func stringValueEditable(s string) bool {
 }
 
 func formatPossibleJSON(s string) string {
+	return formatValue(s, decode.Gzip)
+}
+
+// formatPreviewJSON formats a value like formatPossibleJSON with the capped preview gzip decode.
+func formatPreviewJSON(s string) string {
+	return formatValue(s, decode.GzipPreview)
+}
+
+// formatValue pretty-prints gzip, binary, or JSON text, inflating gzip with gunzip.
+func formatValue(s string, gunzip func([]byte) (decode.Result, bool)) string {
 	s = strings.TrimSpace(s)
 	if len(s) == 0 {
 		return s
 	}
 
-	if res, ok := decode.Gzip([]byte(s)); ok {
+	if res, ok := gunzip([]byte(s)); ok {
 		body := res.Text
 		if res.Format == "gzip+text" {
-			body = formatPossibleJSON(body)
+			body = formatValue(body, gunzip)
 		}
 		return fmt.Sprintf("(%s, %s → %s)\n%s", res.Format, formatBytes(int64(res.RawSize)), formatBytes(int64(res.DecodedSize)), body)
 	}
@@ -470,32 +481,83 @@ func truncateRunes(s string, width int) string {
 
 // wrapPlainLines hard-wraps lines to width so scroll counts match the rendered box.
 func wrapPlainLines(lines []string, width int) []string {
+	out, _, _ := wrapPlainRows(lines, width)
+	return out
+}
+
+// wrapPlainRows wraps like wrapPlainLines and also returns each line's first row and each row's rune offset in its line.
+func wrapPlainRows(lines []string, width int) ([]string, []int, []int) {
 	if width < 8 {
 		width = 8
 	}
 	out := make([]string, 0, len(lines))
+	first := make([]int, 0, len(lines))
+	starts := make([]int, 0, len(lines))
 	for _, line := range lines {
-		if line == "" {
-			out = append(out, "")
-			continue
-		}
+		first, starts = append(first, len(out)), append(starts, 0)
 		if utf8.RuneCountInString(line) <= width {
 			out = append(out, line)
 			continue
 		}
 		n := min(len(line)-len(strings.TrimLeft(line, " ")), width/2)
-		indent, rest := line[:n], []rune(line[n:])
+		indent, rest, pos := line[:n], []rune(line[n:]), n
 		for n+len(rest) > width {
 			take := width - n
 			if sp := lastSpace(rest[:take]); sp > 0 {
 				take = sp + 1
 			}
 			out = append(out, strings.TrimRight(indent+string(rest[:take]), " "))
-			rest = rest[take:]
+			rest, pos = rest[take:], pos+take
+			starts = append(starts, pos)
 		}
 		out = append(out, indent+string(rest))
 	}
+	return out, first, starts
+}
+
+// findMatches returns each case-insensitive hit of q in the unwrapped body, ignoring ANSI styling.
+func findMatches(content, q string) []types.DetailMatch {
+	if q == "" {
+		return nil
+	}
+	needle := strings.Map(unicode.ToLower, q)
+	step := utf8.RuneCountInString(needle)
+	var out []types.DetailMatch
+	for i, line := range strings.Split(content, "\n") {
+		plain, at := stripStyle(line)
+		hay := strings.Map(unicode.ToLower, plain)
+		from, runes := 0, 0
+		for j := strings.Index(hay, needle); j >= 0; j = strings.Index(hay[from:], needle) {
+			runes += utf8.RuneCountInString(hay[from : from+j])
+			off := runes
+			if at != nil {
+				off = at[runes]
+			}
+			out = append(out, types.DetailMatch{Line: i, Offset: off})
+			from, runes = from+j+len(needle), runes+step
+		}
+	}
 	return out
+}
+
+// stripStyle drops ANSI CSI sequences from s and maps each kept rune to its rune index in s; the map is nil when s has none.
+func stripStyle(s string) (string, []int) {
+	if !strings.Contains(s, "\x1b[") {
+		return s, nil
+	}
+	rs := []rune(s)
+	var b strings.Builder
+	at := make([]int, 0, len(rs))
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == '\x1b' && i+1 < len(rs) && rs[i+1] == '[' {
+			for i += 2; i < len(rs) && (rs[i] < 0x40 || rs[i] > 0x7e); i++ {
+			}
+			continue
+		}
+		b.WriteRune(rs[i])
+		at = append(at, i)
+	}
+	return b.String(), at
 }
 
 // lastSpace returns the index of the last space rune in r, or -1.

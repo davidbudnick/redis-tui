@@ -660,3 +660,117 @@ func TestListScreenFitsAndScrolls(t *testing.T) {
 		t.Errorf("empty list:\n%s", out)
 	}
 }
+
+// gzipString compresses s for tests.
+func gzipString(t *testing.T, s string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write([]byte(s)); err != nil {
+		t.Fatalf("gzip write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("gzip close failed: %v", err)
+	}
+	return buf.String()
+}
+
+func TestFormatPreviewJSON(t *testing.T) {
+	big := gzipString(t, strings.Repeat("word ", 20000)+"tail-marker")
+	small := gzipString(t, `{"a":1}`)
+	tests := []struct {
+		name     string
+		format   func(string) string
+		in       string
+		has      string
+		lacks    string
+		maxBytes int
+	}{
+		{"full decodes the whole gzip body", formatPossibleJSON, big, "tail-marker", "… truncated", 0},
+		{"preview caps the gzip body", formatPreviewJSON, big, "… truncated", "tail-marker", 70 << 10},
+		{"preview still pretty-prints gzip json", formatPreviewJSON, small, `"a"`, "… truncated", 0},
+		{"preview formats plain json", formatPreviewJSON, `{"b":2}`, `"b"`, "gzip", 0},
+		{"preview keeps empty values", formatPreviewJSON, "  ", "", "x", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.format(tt.in)
+			if !strings.Contains(got, tt.has) || strings.Contains(got, tt.lacks) {
+				t.Errorf("got %d bytes, want %q and not %q", len(got), tt.has, tt.lacks)
+			}
+			if tt.maxBytes > 0 && len(got) > tt.maxBytes {
+				t.Errorf("preview is %d bytes, want at most %d", len(got), tt.maxBytes)
+			}
+		})
+	}
+}
+
+func TestWrapPlainRows(t *testing.T) {
+	tests := []struct {
+		name          string
+		lines         []string
+		width         int
+		rows          []string
+		first, starts []int
+	}{
+		{"short and empty lines keep one row", []string{"", "abc"}, 8, []string{"", "abc"}, []int{0, 1}, []int{0, 0}},
+		{"hard wrap records rune offsets", []string{"abcdefghijk", "é"}, 8, []string{"abcdefgh", "ijk", "é"}, []int{0, 2}, []int{0, 8, 0}},
+		{"word wrap with indent", []string{"  two sausage links – all pork"}, 16, []string{"  two sausage", "  links – all", "  pork"}, []int{0}, []int{0, 14, 26}},
+		{"narrow width clamps to 8", []string{"ééééééééé"}, 2, []string{"éééééééé", "é"}, []int{0}, []int{0, 8}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows, first, starts := wrapPlainRows(tt.lines, tt.width)
+			if fmt.Sprint(rows) != fmt.Sprint(tt.rows) || fmt.Sprint(first) != fmt.Sprint(tt.first) || fmt.Sprint(starts) != fmt.Sprint(tt.starts) {
+				t.Errorf("got rows=%q first=%v starts=%v", rows, first, starts)
+			}
+		})
+	}
+}
+
+func TestFindMatches(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		q       string
+		want    []types.DetailMatch
+	}{
+		{"empty query finds nothing", "abc", "", nil},
+		{"no match", "abc\ndef", "zzz", nil},
+		{"case-insensitive, every hit on a line", "Beta x BETA", "beta", []types.DetailMatch{{Line: 0, Offset: 0}, {Line: 0, Offset: 7}}},
+		{"hits keep their source line", "alpha\nxbeta\n\nbeta", "Beta", []types.DetailMatch{{Line: 1, Offset: 1}, {Line: 3, Offset: 0}}},
+		{"non-overlapping repeats", "aaaa", "aa", []types.DetailMatch{{Line: 0, Offset: 0}, {Line: 0, Offset: 2}}},
+		{"offsets count runes", "ééX", "x", []types.DetailMatch{{Line: 0, Offset: 2}}},
+		{"unicode case folding", "une ÉCOLE", "école", []types.DetailMatch{{Line: 0, Offset: 4}}},
+		{"phrases span ANSI styling", "\x1b[34m\"id\"\x1b[0m: \x1b[33m5\x1b[0m", `"id": 5`, []types.DetailMatch{{Line: 0, Offset: 5}}},
+		{"query is not matched inside escapes", "\x1b[34mab\x1b[0m", "34m", nil},
+		{"multiple hits in styled text", "\x1b[1mab\x1b[0m ab", "ab", []types.DetailMatch{{Line: 0, Offset: 4}, {Line: 0, Offset: 11}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := findMatches(tt.content, tt.q); fmt.Sprint(got) != fmt.Sprint(tt.want) {
+				t.Errorf("findMatches(%q, %q) = %v, want %v", tt.content, tt.q, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStripStyle(t *testing.T) {
+	tests := []struct {
+		name, in, plain string
+		at              []int
+	}{
+		{"plain text has no map", "abc", "abc", nil},
+		{"drops SGR sequences", "\x1b[1ma\x1b[0mb", "ab", []int{4, 9}},
+		{"keeps a bare escape", "\x1b x\x1b[0m", "\x1b x", []int{0, 1, 2}},
+		{"drops an unterminated sequence", "a\x1b[3", "a", []int{0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plain, at := stripStyle(tt.in)
+			if plain != tt.plain || fmt.Sprint(at) != fmt.Sprint(tt.at) || (at == nil) != (tt.at == nil) {
+				t.Errorf("stripStyle(%q) = %q, %v; want %q, %v", tt.in, plain, at, tt.plain, tt.at)
+			}
+		})
+	}
+}

@@ -175,6 +175,9 @@ type Model struct {
 	previewStale    bool
 	detailWrap      *wrapCache
 	detailMatches   []int
+	// detailHits are the width-independent search hits; detailMatches holds their rows at detailMatchWidth.
+	detailHits       []types.DetailMatch
+	detailMatchWidth int
 	// detailQuery is the query detailMatches were found for; detailSearchFrom is the cursor when the search opened.
 	detailQuery      string
 	detailSearchFrom int

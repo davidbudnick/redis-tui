@@ -21,6 +21,8 @@ func createVimEditor(content string, width, height int, fileName string) *editor
 const (
 	previewPrefetch   = 1
 	previewCacheBytes = 4 << 20
+	// previewFieldBytes caps how much of one hash field a preview formats.
+	previewFieldBytes = 64 << 10
 )
 
 // cachedPreview is a fetched key preview with its pre-rendered body.
@@ -387,7 +389,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.Inputs.DetailSearchInput.Blur()
 			m.detailSearchSeq++
 			if q := m.Inputs.DetailSearchInput.Value(); q != m.detailQuery {
-				return m.applyDetailMatches(q, findLines(m.detailWrapped(), q)), nil
+				return m.applyDetailMatches(q, findMatches(m.detailValueContent(), q)), nil
 			}
 			return m, nil
 		case "esc":
@@ -401,17 +403,15 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.Inputs.DetailSearchInput.Value() == before {
 			return m, cmd
 		}
-		m.detailSearchSeq++
-		seq := m.detailSearchSeq
-		return m, tea.Batch(cmd, tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
-			return types.DetailSearchMsg{Seq: seq}
-		}))
+		pause := m.scheduleDetailSearch()
+		return m, tea.Batch(cmd, pause)
 	}
 	switch msg.String() {
 	case "/":
 		m.Inputs.DetailSearchInput.SetValue("")
 		m.Inputs.DetailSearchInput.Focus()
 		m.detailSearchFrom, m.detailQuery = m.DetailCursor, ""
+		m.detailHits, m.detailMatches = nil, nil
 	case "n":
 		return m.jumpDetailMatch(1), nil
 	case "N":
@@ -567,7 +567,7 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.DetailScroll = 0
 		m.DetailCursor = 0
 		m.WatchActive = false
-		m.detailMatches = nil
+		m.detailHits, m.detailMatches = nil, nil
 		if m.detailWrap != nil {
 			*m.detailWrap = wrapCache{}
 		}
@@ -576,19 +576,13 @@ func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// findLines returns the indexes of lines containing q, ignoring case.
-func findLines(lines []string, q string) []int {
-	if q == "" {
-		return nil
-	}
-	q = strings.ToLower(q)
-	var out []int
-	for i, l := range lines {
-		if strings.Contains(strings.ToLower(l), q) {
-			out = append(out, i)
-		}
-	}
-	return out
+// scheduleDetailSearch supersedes any pending detail search and fires a new one once input pauses.
+func (m *Model) scheduleDetailSearch() tea.Cmd {
+	m.detailSearchSeq++
+	seq := m.detailSearchSeq
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg {
+		return types.DetailSearchMsg{Seq: seq}
+	})
 }
 
 // handleDetailSearchMsg scans the detail body off the UI goroutine once typing pauses, then jumps to the first match.
@@ -598,17 +592,17 @@ func (m Model) handleDetailSearchMsg(msg types.DetailSearchMsg) (tea.Model, tea.
 	}
 	q := m.Inputs.DetailSearchInput.Value()
 	if !msg.Scanned {
-		lines := m.detailWrapped()
+		content := m.detailValueContent()
 		return m, func() tea.Msg {
-			return types.DetailSearchMsg{Seq: msg.Seq, Matches: findLines(lines, q), Scanned: true}
+			return types.DetailSearchMsg{Seq: msg.Seq, Matches: findMatches(content, q), Scanned: true}
 		}
 	}
 	return m.applyDetailMatches(q, msg.Matches), nil
 }
 
-// applyDetailMatches stores the matches for q and jumps to the first one from where the search began.
-func (m Model) applyDetailMatches(q string, matches []int) Model {
-	m.detailQuery, m.detailMatches = q, matches
+// applyDetailMatches stores the hits for q and jumps to the first one from where the search began.
+func (m Model) applyDetailMatches(q string, hits []types.DetailMatch) Model {
+	m.detailQuery, m.detailHits, m.detailMatchWidth = q, hits, -1
 	m.DetailCursor = m.detailSearchFrom
 	m.syncDetailScroll()
 	m.StatusMsg = ""
@@ -618,6 +612,9 @@ func (m Model) applyDetailMatches(q string, matches []int) Model {
 // jumpDetailMatch moves the cursor to the first match at or after it (dir 0), the next (1), or the previous (-1), wrapping around.
 func (m Model) jumpDetailMatch(dir int) Model {
 	q := m.Inputs.DetailSearchInput.Value()
+	if w := m.detailLayout(); w.width != m.detailMatchWidth {
+		m.detailMatches, m.detailMatchWidth = matchRows(w, m.detailHits), w.width
+	}
 	if len(m.detailMatches) == 0 {
 		if q != "" {
 			m.StatusMsg = fmt.Sprintf("No matches for %q", q)

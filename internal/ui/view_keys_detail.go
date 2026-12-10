@@ -131,19 +131,44 @@ type wrapCache struct {
 	content string
 	width   int
 	lines   []string
+	// first is each source line's first row; starts is each row's rune offset within its source line.
+	first  []int
+	starts []int
 }
 
-// detailWrapped returns the detail body wrapped to the box width, reusing the last wrap when neither changed.
+// detailWrapped returns the detail body wrapped to the box width.
 func (m Model) detailWrapped() []string {
+	return m.detailLayout().lines
+}
+
+// detailLayout returns the detail body wrap, reusing the last one when neither content nor width changed.
+func (m Model) detailLayout() wrapCache {
 	content, width := m.detailValueContent(), detailContentWidth(detailBoxWidth(m.Width))
 	if c := m.detailWrap; c != nil && c.width == width && c.content == content {
-		return c.lines
+		return *c
 	}
-	lines := wrapPlainLines(strings.Split(content, "\n"), width)
+	w := wrapCache{content: content, width: width}
+	w.lines, w.first, w.starts = wrapPlainRows(strings.Split(content, "\n"), width)
 	if m.detailWrap != nil {
-		*m.detailWrap = wrapCache{content: content, width: width, lines: lines}
+		*m.detailWrap = w
 	}
-	return lines
+	return w
+}
+
+// matchRows maps ordered hits to the distinct wrapped rows they start on.
+func matchRows(w wrapCache, hits []types.DetailMatch) []int {
+	var out []int
+	for _, h := range hits {
+		end := len(w.starts)
+		if h.Line+1 < len(w.first) {
+			end = w.first[h.Line+1]
+		}
+		row := w.first[h.Line] + sort.SearchInts(w.starts[w.first[h.Line]:end], h.Offset+1) - 1
+		if len(out) == 0 || out[len(out)-1] != row {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // detailLastLine is the last selectable line index in the detail value body.
@@ -211,15 +236,7 @@ func buildDetailValueContent(value types.RedisValue) string {
 			}
 			sort.Strings(hashKeys)
 			for _, k := range hashKeys {
-				v := value.HashValue[k]
-				formattedValue := formatPossibleJSON(v)
-				if tag, body, ok := strings.Cut(formattedValue, "\n"); ok && strings.HasPrefix(tag, "(gzip") {
-					fmt.Fprintf(&vc, "◆ %s  %s\n  %s\n", k, tag, strings.ReplaceAll(body, "\n", "\n  "))
-				} else if strings.Contains(formattedValue, "\n") {
-					fmt.Fprintf(&vc, "◆ %s:\n%s\n", k, formattedValue)
-				} else {
-					fmt.Fprintf(&vc, "◆ %s: %s\n", k, formattedValue)
-				}
+				writeHashField(&vc, k, formatPossibleJSON(value.HashValue[k]))
 			}
 		}
 	case types.KeyTypeStream:
@@ -277,6 +294,17 @@ func buildDetailValueContent(value types.RedisValue) string {
 		return body + "\n" + marker
 	}
 	return body
+}
+
+// writeHashField appends one hash field and its formatted value to vc.
+func writeHashField(vc *strings.Builder, k, formattedValue string) {
+	if tag, body, ok := strings.Cut(formattedValue, "\n"); ok && strings.HasPrefix(tag, "(gzip") {
+		fmt.Fprintf(vc, "◆ %s  %s\n  %s\n", k, tag, strings.ReplaceAll(body, "\n", "\n  "))
+	} else if strings.Contains(formattedValue, "\n") {
+		fmt.Fprintf(vc, "◆ %s:\n%s\n", k, formattedValue)
+	} else {
+		fmt.Fprintf(vc, "◆ %s: %s\n", k, formattedValue)
+	}
 }
 
 // formatProtobufValue renders decoded protobuf metadata and text body.

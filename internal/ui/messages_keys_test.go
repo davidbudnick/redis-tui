@@ -565,3 +565,72 @@ func TestHandleKeyPreviewLoadedMsg_CachedTypes(t *testing.T) {
 		t.Errorf("expected hash preview to match detail, got %q", model.PreviewRendered)
 	}
 }
+
+func TestHashPreview_CapsWithinField(t *testing.T) {
+	tall := strings.Repeat("row\n", 50) + "last-row"
+	tests := []struct {
+		name     string
+		value    string
+		lines    int
+		wantLen  int
+		lastLine string
+		lacks    string
+	}{
+		{"one tall field is cut to the line limit", tall, 6, 6, "… truncated", "last-row"},
+		{"one gzip field is cut to the line limit", gzipString(t, tall), 6, 6, "… truncated", "last-row"},
+		{"a large gzip field decodes only the preview cap", gzipString(t, strings.Repeat("word ", 40000)+"tail"), 3, 3, "  … truncated", "tail"},
+		{"a field that fits is kept whole", "a\nb", 6, 3, "b", "truncated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := hashPreview(types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": tt.value}}, tt.lines)
+			rows := strings.Split(got, "\n")
+			if len(rows) != tt.wantLen || rows[len(rows)-1] != tt.lastLine || strings.Contains(got, tt.lacks) {
+				t.Errorf("got %d rows ending %q", len(rows), rows[len(rows)-1])
+			}
+			if len(got) > previewFieldBytes+4096 {
+				t.Errorf("preview is %d bytes", len(got))
+			}
+		})
+	}
+}
+
+func TestHashPreview_ClipsLargeFieldBytes(t *testing.T) {
+	got := hashPreview(types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": strings.Repeat("x", previewFieldBytes*4) + "tail"}}, 6)
+	if strings.Contains(got, "tail") || len(got) > previewFieldBytes+16 {
+		t.Errorf("expected the field clipped to %d bytes, got %d", previewFieldBytes, len(got))
+	}
+}
+
+func TestClipUTF8(t *testing.T) {
+	tests := []struct {
+		name, in string
+		n        int
+		want     string
+	}{
+		{"short strings are kept", "abc", 5, "abc"},
+		{"exact length is kept", "abc", 3, "abc"},
+		{"ascii is cut at n", "abcdef", 4, "abcd"},
+		{"never splits a rune", "aé", 2, "a"},
+		{"a leading rune can clip to empty", "é", 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clipUTF8(tt.in, tt.n); got != tt.want {
+				t.Errorf("clipUTF8(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderPreview_CapsGzip(t *testing.T) {
+	big := gzipString(t, strings.Repeat("word ", 40000)+"tail")
+	for _, v := range []types.RedisValue{
+		{Type: types.KeyTypeString, StringValue: big},
+		{Type: types.KeyTypeJSON, JSONValue: big},
+	} {
+		if got := renderPreview(v, 40); strings.Contains(got, "tail") || !strings.Contains(got, "… truncated") {
+			t.Errorf("%s preview decoded the whole body: %d bytes", v.Type, len(got))
+		}
+	}
+}
