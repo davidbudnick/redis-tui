@@ -77,10 +77,12 @@ Sleep 0.4s
 Enter
 Sleep 2.5s
 
-# Clear the filter, then group keys by prefix
+# Group menus by prefix: repeated ids fold into {id}, zstd snapshots decode
 Type "/"
 Sleep 0.3s
 Backspace 10
+Type "menu:"
+Sleep 0.4s
 Enter
 Sleep 2s
 Type "z"
@@ -91,14 +93,21 @@ Down
 Sleep 0.6s
 Enter
 Sleep 1s
-Down
+Down 3
 Sleep 0.6s
 Enter
 Sleep 1s
 Down
+Sleep 2s
+Down
 Sleep 1.5s
 Type "z"
 Sleep 1s
+Type "/"
+Sleep 0.3s
+Backspace 10
+Enter
+Sleep 1.5s
 
 # Searchable command list
 Type "?"
