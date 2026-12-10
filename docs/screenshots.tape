@@ -71,6 +71,15 @@ Sleep 1s
 Enter
 Sleep 2s
 Screenshot docs/detail.png
+
+# --- Key detail: live search ---
+Type "/"
+Sleep 0.3s
+Type "fiction"
+Sleep 1s
+Screenshot docs/detail-search.png
+Escape
+Sleep 0.3s
 Escape
 Sleep 1s
 
