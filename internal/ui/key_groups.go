@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"hash/maphash"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -242,9 +243,46 @@ func flattenGroups(n *groupNode, open map[string]bool, prefix string, depth int,
 	return rows
 }
 
-// groupRows returns the visible rows of the grouped key view.
+// groupCache holds the grouped rows built for one key slice, separator and set of open groups.
+type groupCache struct {
+	keys []types.RedisKey
+	sep  string
+	open uint64
+	rows []groupRow
+}
+
+// openSeed seeds the open-group fingerprint.
+var openSeed = maphash.MakeSeed()
+
+// reset drops the cached rows so the next groupRows call rebuilds them.
+func (c *groupCache) reset() {
+	if c != nil {
+		*c = groupCache{}
+	}
+}
+
+// openPrint fingerprints the set of open group paths.
+func openPrint(open map[string]bool) uint64 {
+	var h uint64
+	for p, ok := range open {
+		if ok {
+			h ^= maphash.String(openSeed, p)
+		}
+	}
+	return h
+}
+
+// groupRows returns the visible rows of the grouped key view, rebuilding them only when the keys, separator or open groups change.
 func (m Model) groupRows() []groupRow {
-	return flattenGroups(buildGroupTree(m.Keys, m.groupSep), m.groupOpen, "", 0, nil)
+	c, open := m.groupMemo, openPrint(m.groupOpen)
+	if c != nil && c.rows != nil && c.sep == m.groupSep && c.open == open && len(c.keys) == len(m.Keys) && (len(m.Keys) == 0 || &c.keys[0] == &m.Keys[0]) {
+		return c.rows
+	}
+	rows := flattenGroups(buildGroupTree(m.Keys, m.groupSep), m.groupOpen, "", 0, nil)
+	if c != nil {
+		*c = groupCache{keys: m.Keys, sep: m.groupSep, open: open, rows: rows}
+	}
+	return rows
 }
 
 // enterGroupView switches the key list to the grouped tree with every group collapsed.
@@ -254,6 +292,7 @@ func (m *Model) enterGroupView() {
 		m.groupSep = detectSeparator(m.Keys)
 	}
 	m.groupOpen = map[string]bool{}
+	m.groupMemo = &groupCache{}
 	m.groupIdx = 0
 }
 
@@ -343,7 +382,7 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 	m.groupIdx = min(max(i, 0), len(rows)-1)
 	if r := rows[m.groupIdx]; !r.group {
 		m.SelectedKeyIdx = r.keyIdx
-		return m, m.selectKeyPreview(), true
+		return m, m.settleKeyPreview(), true
 	}
 	return m, nil, true
 }

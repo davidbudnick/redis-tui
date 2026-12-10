@@ -90,6 +90,14 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 	return m, nil
 }
 
+// handlePreviewDueMsg loads the preview for Key when the selection still rests on it.
+func (m Model) handlePreviewDueMsg(msg types.PreviewDueMsg) (tea.Model, tea.Cmd) {
+	if m.SelectedKeyIdx < 0 || m.SelectedKeyIdx >= len(m.Keys) || m.Keys[m.SelectedKeyIdx].Key != msg.Key {
+		return m, nil
+	}
+	return m, m.selectKeyPreview()
+}
+
 func (m Model) handleKeyPreviewLoadedMsg(msg types.KeyPreviewLoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.Gen != m.previewGen {
 		return m, nil
@@ -247,6 +255,7 @@ func (m Model) handleKeyRenamedMsg(msg types.KeyRenamedMsg) (tea.Model, tea.Cmd)
 			for i, k := range m.Keys {
 				if k.Key == msg.OldKey {
 					m.Keys[i].Key = msg.NewKey
+					m.groupMemo.reset()
 					break
 				}
 			}

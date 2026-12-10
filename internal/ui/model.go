@@ -46,6 +46,7 @@ type Model struct {
 	groupView         bool
 	groupSep          string
 	groupOpen         map[string]bool
+	groupMemo         *groupCache
 	groupIdx          int
 	Loading           bool
 	ConfirmType       string
