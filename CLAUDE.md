@@ -89,7 +89,7 @@ internal/
 
 ## Guardrails
 
-- All Redis operations must go through `internal/redis/` — never use `go-redis` directly elsewhere
+- All Redis operations must go through `internal/redis/` — never use `go-redis` directly elsewhere. Exception: `examples/seed` is a standalone dev tool that writes demo and load-test data (including Docker cluster slot remapping) and uses `go-redis` directly; it is not part of the app.
 - Config schema changes in `internal/db/` must be backward-compatible with existing `~/.config/redis-tui/config.json` files
 - All new command methods must go through the `Commands` struct with injected services — no global state
 - New message types must follow the `Msg` suffix convention and be defined in the appropriate `messages_*.go` file
