@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 const (
@@ -28,26 +30,26 @@ func GzipPreview(raw []byte) (Result, bool) {
 	return gzipText(raw, maxDecodeText)
 }
 
-// gzipText inflates a gzip value and renders at most limit bytes of text.
+// gzipText inflates a gzip or zstd value and renders at most limit bytes of text.
 func gzipText(raw []byte, limit int) (Result, bool) {
-	inflated, ok, truncated := gunzip(raw, int64(max(limit, maxGzipBytes)))
+	codec, inflated, ok, truncated := inflate(raw, int64(max(limit, maxGzipBytes)))
 	if !ok {
 		return Result{}, false
 	}
 	res := Result{RawSize: len(raw), DecodedSize: len(inflated)}
 	switch {
 	case isPrintableUTF8(inflated):
-		res.Format = "gzip+text"
+		res.Format = codec + "+text"
 		text := inflated
 		if len(text) > limit {
 			text, truncated = text[:limit], true
 		}
 		res.Text = string(text)
 	case isValidProtobuf(inflated):
-		res.Format = "gzip+protobuf"
+		res.Format = codec + "+protobuf"
 		res.Text, _ = formatProtobuf(inflated, limit)
 	default:
-		res.Format = "gzip+binary"
+		res.Format = codec + "+binary"
 		parts, cut := extractStrings(inflated, limit)
 		res.Text = groupStrings(parts)
 		truncated = truncated || cut
@@ -58,9 +60,9 @@ func gzipText(raw []byte, limit int) (Result, bool) {
 	return res, true
 }
 
-// Summary returns a one-line readable form of a gzip value.
+// Summary returns a one-line readable form of a gzip or zstd value.
 func Summary(raw []byte) (string, bool) {
-	inflated, ok, _ := gunzip(raw, maxSummaryBytes)
+	_, inflated, ok, _ := inflate(raw, maxSummaryBytes)
 	if !ok {
 		return "", false
 	}
@@ -89,6 +91,39 @@ func Summary(raw []byte) (string, bool) {
 // isGzip reports whether raw starts with the gzip magic bytes.
 func isGzip(raw []byte) bool {
 	return len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b
+}
+
+// isZstd reports whether raw starts with the zstd frame magic bytes.
+func isZstd(raw []byte) bool {
+	return len(raw) >= 4 && raw[0] == 0x28 && raw[1] == 0xb5 && raw[2] == 0x2f && raw[3] == 0xfd
+}
+
+// inflate decompresses a gzip or zstd value up to limit bytes and names the codec it used.
+func inflate(raw []byte, limit int64) (string, []byte, bool, bool) {
+	if isZstd(raw) {
+		out, ok, truncated := unzstd(raw, limit)
+		return "zstd", out, ok, truncated
+	}
+	out, ok, truncated := gunzip(raw, limit)
+	return "gzip", out, ok, truncated
+}
+
+// zstdMaxMemory caps what one zstd decode may allocate, including a frame's declared window.
+var zstdMaxMemory uint64 = 64 << 20
+
+// unzstd decompresses up to limit bytes, keeping partial output from a truncated frame and reporting the cut.
+func unzstd(raw []byte, limit int64) ([]byte, bool, bool) {
+	zr, err := zstd.NewReader(bytes.NewReader(raw), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(zstdMaxMemory))
+	if err != nil {
+		return nil, false, false
+	}
+	defer zr.Close()
+	out, err := io.ReadAll(io.LimitReader(zr, limit+1))
+	truncated := err != nil
+	if int64(len(out)) > limit {
+		out, truncated = out[:limit], true
+	}
+	return out, len(out) > 0, truncated
 }
 
 // gunzip inflates up to limit bytes, keeping partial output from a truncated stream and reporting the cut.
