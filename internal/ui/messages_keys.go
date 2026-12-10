@@ -144,13 +144,21 @@ func hashPreview(v types.RedisValue, lines int) string {
 			return strings.Join(append(out[:lines-1], fmt.Sprintf("… %d more fields", len(keys)-i)), "\n")
 		}
 		var field strings.Builder
-		writeHashField(&field, k, formatPreviewJSON(clipUTF8(v.HashValue[k], previewFieldBytes)))
+		writeHashField(&field, k, previewField(v.HashValue[k]))
 		out = append(out, strings.Split(strings.TrimRight(field.String(), "\n"), "\n")...)
 	}
 	if len(out) > lines {
 		out = append(out[:lines-1], "… truncated")
 	}
 	return strings.Join(out, "\n")
+}
+
+// previewField formats one hash field, clipping plain text before formatting and decoded output after.
+func previewField(s string) string {
+	if !strings.HasPrefix(s, "\x1f\x8b") && utf8.ValidString(s) {
+		return formatPreviewJSON(clipUTF8(s, previewFieldBytes))
+	}
+	return clipUTF8(formatPreviewJSON(s), 2*previewFieldBytes)
 }
 
 // clipUTF8 cuts s to at most n bytes without splitting a rune.

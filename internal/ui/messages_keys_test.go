@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"encoding/hex"
 	"errors"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/davidbudnick/redis-tui/internal/types"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 func TestHandleKeysLoadedMsg(t *testing.T) {
@@ -599,6 +602,46 @@ func TestHashPreview_ClipsLargeFieldBytes(t *testing.T) {
 	got := hashPreview(types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": strings.Repeat("x", previewFieldBytes*4) + "tail"}}, 6)
 	if strings.Contains(got, "tail") || len(got) > previewFieldBytes+16 {
 		t.Errorf("expected the field clipped to %d bytes, got %d", previewFieldBytes, len(got))
+	}
+}
+
+func TestHashPreview_LargeFields(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 7))
+	noise := make([]byte, 150<<10)
+	for i := range noise {
+		noise[i] = byte(r.Uint32())
+	}
+	text := hex.EncodeToString(noise)
+	pb := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 150)
+	pb = protowire.AppendString(protowire.AppendTag(pb, 2, protowire.BytesType), text)
+	gzText, gzPB := gzipString(t, text+"tail"), gzipString(t, string(pb))
+	tests := []struct {
+		name  string
+		value string
+		has   []string
+		lacks string
+		max   int
+	}{
+		{"gzip text over the field cap still decodes", gzText, []string{"(gzip+text, " + formatBytes(int64(len(gzText))) + " → ", text[:200], "… truncated"}, "tail", 2*previewFieldBytes + 64},
+		{"gzip protobuf over the field cap still decodes", gzPB, []string{"(gzip+protobuf, " + formatBytes(int64(len(gzPB))) + " → ", "1: 150", `2: "` + text[:200]}, "\\x", 2*previewFieldBytes + 64},
+		{"large plain text is clipped before formatting", text + "tail", []string{text[:200]}, "tail", previewFieldBytes + 16},
+		{"large plain json is clipped before formatting", `{"a":"` + text + `"}`, []string{`{"a":"` + text[:200]}, `"a": `, previewFieldBytes + 16},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if len(tt.value) <= previewFieldBytes {
+				t.Fatalf("field is only %d bytes", len(tt.value))
+			}
+			got := hashPreview(types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{"f": tt.value}}, 6)
+			for _, want := range tt.has {
+				if !strings.Contains(got, want) {
+					t.Errorf("preview lacks %q: %.200q", want, got)
+				}
+			}
+			if strings.Contains(got, tt.lacks) || len(got) > tt.max {
+				t.Errorf("preview has %q or is %d bytes", tt.lacks, len(got))
+			}
+		})
 	}
 }
 
