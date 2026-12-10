@@ -51,7 +51,7 @@ Redis Stack remains optional via `make docker-up-standalone-stack` / `make docke
 
 ## Seed Data
 
-Populate an instance with sample data covering every data type — including raw protobuf, s2-compressed protobuf, and gzip-compressed Kryo-style payloads (a string and a hash) for the TUI decoders. Native RedisJSON keys are seeded automatically when the module is available (Redis Stack), otherwise they are skipped gracefully.
+Populate an instance with sample data covering every data type — including raw protobuf, s2-compressed protobuf, gzip-compressed Kryo-style payloads (a string and a hash), and 12 `menu:{id}:*` menus with zstd-compressed snapshots that fold into one `{id}` row in the grouped view. Native RedisJSON keys are seeded automatically when the module is available (Redis Stack), otherwise they are skipped gracefully.
 
 ```sh
 # Standalone (localhost:6379)
@@ -68,6 +68,10 @@ go run ./examples/seed -addr localhost:6386 -cluster
 
 # Flush existing data before seeding (add -flush)
 go run ./examples/seed -flush
+
+# Load test: add N menus (3 keys each, zstd snapshots), N sessions, a 20×N-entry
+# hash, list and sorted set, and a zstd value of 40×N JSON lines
+go run ./examples/seed -flush -load 100000
 ```
 
 ## Cleanup

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/alicebob/miniredis/v2/server"
 	"github.com/davidbudnick/redis-tui/internal/decode"
+	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -285,7 +287,7 @@ func TestRun_Success(t *testing.T) {
 	makeClusterClient = newClusterClient
 	t.Cleanup(func() { makeClusterClient = origMake })
 
-	run(mr.Addr(), false, false)
+	run(mr.Addr(), false, false, 0)
 
 	if !mr.Exists("app:name") {
 		t.Error("expected seeds to be applied")
@@ -296,7 +298,7 @@ func TestRun_WithFlush(t *testing.T) {
 	mr, _ := setupMiniRedis(t)
 	mr.Set("pre-existing", "value")
 
-	run(mr.Addr(), false, true)
+	run(mr.Addr(), false, true, 0)
 
 	if mr.Exists("pre-existing") {
 		t.Error("pre-existing key should have been flushed")
@@ -306,7 +308,7 @@ func TestRun_WithFlush(t *testing.T) {
 func TestRun_ConnectionError(t *testing.T) {
 	withFatalTrap(t)
 	expectPanic(t, func() {
-		run("127.0.0.1:1", false, false)
+		run("127.0.0.1:1", false, false, 0)
 	})
 }
 
@@ -325,7 +327,7 @@ func TestRun_ClusterMode(t *testing.T) {
 	t.Cleanup(func() { makeClusterClient = origMake })
 
 	// ClusterClient routes to miniredis — seeds run successfully.
-	run(mr.Addr(), true, false)
+	run(mr.Addr(), true, false, 0)
 
 	if !mr.Exists("app:name") {
 		t.Error("expected seeds to be applied in cluster mode")
@@ -349,7 +351,7 @@ func TestRun_ClusterMode_WithFlush(t *testing.T) {
 
 	// flush=true with ClusterClient — ForEachMaster has no real masters,
 	// so flush completes with no-op. Seeds still run.
-	run(mr.Addr(), true, true)
+	run(mr.Addr(), true, true, 0)
 }
 
 // --- flushAll tests ---
@@ -514,4 +516,52 @@ func TestNewClusterClient_SuccessPath(t *testing.T) {
 	defer cc.Close()
 	// Trigger the ClusterSlots callback by pinging.
 	_ = cc.Ping(context.Background()).Err()
+}
+
+func TestSeedMenus(t *testing.T) {
+	mr, rdb := setupMiniRedis(t)
+	seedMenus(context.Background(), rdb, 12)
+	id := demoID(3)
+	if len(id) != 36 || !mr.Exists("menu:{"+id+"}:categories") || !mr.Exists("menu:{"+id+"}:items") {
+		t.Fatalf("menu %s missing", id)
+	}
+	raw, err := mr.Get("menu:{" + id + "}:snapshot")
+	if err != nil {
+		t.Fatalf("get snapshot: %v", err)
+	}
+	if got, ok := decode.TryBinary([]byte(raw)); !ok || got.Format != "zstd+text" || !strings.Contains(got.Text, id) {
+		t.Errorf("snapshot = %+v %v", got, ok)
+	}
+	if n := len(mr.Keys()); n != 36 {
+		t.Errorf("keys = %d, want 36", n)
+	}
+}
+
+func TestSeedLoad(t *testing.T) {
+	mr, rdb := setupMiniRedis(t)
+	orig := pipeBatch
+	t.Cleanup(func() { pipeBatch = orig })
+	pipeBatch = 1
+	run(mr.Addr(), false, false, 2)
+	if !mr.Exists("load:big-zstd") || !mr.Exists(fmt.Sprintf("session:%032x", uint64(1)*0x9e3779b97f4a7c15)) {
+		t.Fatal("load keys missing")
+	}
+	if n, err := rdb.HLen(context.Background(), "load:big-hash").Result(); err != nil || n != 40 {
+		t.Errorf("big hash = %d %v", n, err)
+	}
+	if n, err := rdb.LLen(context.Background(), "load:big-list").Result(); err != nil || n != 40 {
+		t.Errorf("big list = %d %v", n, err)
+	}
+}
+
+func TestSeedLoadFailures(t *testing.T) {
+	withFatalTrap(t)
+	orig := newZstdWriter
+	t.Cleanup(func() { newZstdWriter = orig })
+	newZstdWriter = func() (*zstd.Encoder, error) { return nil, errors.New("boom") }
+	expectPanic(t, func() { zstdBytes([]byte("x")) })
+	newZstdWriter = orig
+	mr, rdb := setupMiniRedis(t)
+	mr.Close()
+	expectPanic(t, func() { seedMenus(context.Background(), rdb, 1) })
 }
