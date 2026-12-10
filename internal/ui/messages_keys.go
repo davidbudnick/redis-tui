@@ -74,10 +74,13 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 		m.CurrentValue = msg.Value
 		m.detailHits, m.detailMatches = nil, nil
 		m.detailSearchSeq++
-		m.DetailRendered = msg.Rendered
-		if m.DetailRendered == "" {
-			m.DetailRendered = buildDetailValueContent(msg.Value)
+		raw := msg.Rendered
+		if raw == "" {
+			raw = detailBody(msg.Value, detailPageEntries)
 		}
+		m.detailTotal, _ = detailEntries(msg.Value)
+		m.detailRaw, m.detailShown = raw, min(m.detailTotal, detailPageEntries)
+		m.DetailRendered = finishDetail(msg.Value, raw)
 		m.DetailScroll = 0
 		m.DetailCursor = 0
 		// On-demand type resolution: fill in type if it was not fetched during scan,

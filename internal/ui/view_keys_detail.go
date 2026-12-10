@@ -3,6 +3,9 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -194,68 +197,85 @@ func (m Model) detailValuePlainString() string {
 	return buildDetailValueContent(m.CurrentValue)
 }
 
-// buildDetailValueContent formats a Redis value for the key detail view.
+// detailPageEntries is how many collection entries the detail view renders at a time.
+const detailPageEntries = 50
+
+// buildDetailValueContent formats a whole Redis value for the key detail view.
 func buildDetailValueContent(value types.RedisValue) string {
+	return finishDetail(value, detailBody(value, math.MaxInt))
+}
+
+// detailEntries returns how many entries a non-empty collection holds and a writer for entry i; whole values return a nil writer.
+func detailEntries(value types.RedisValue) (int, func(*strings.Builder, int)) {
+	switch {
+	case value.Type == types.KeyTypeList && len(value.ListValue) > 0:
+		return len(value.ListValue), func(vc *strings.Builder, i int) {
+			fmt.Fprintf(vc, "%d. %s\n", i, formatPossibleJSON(value.ListValue[i]))
+		}
+	case value.Type == types.KeyTypeSet && len(value.SetValue) > 0:
+		return len(value.SetValue), func(vc *strings.Builder, i int) {
+			fmt.Fprintf(vc, "• %s\n", formatPossibleJSON(value.SetValue[i]))
+		}
+	case value.Type == types.KeyTypeZSet && len(value.ZSetValue) > 0:
+		return len(value.ZSetValue), func(vc *strings.Builder, i int) {
+			fmt.Fprintf(vc, "%.2f: %s\n", value.ZSetValue[i].Score, formatPossibleJSON(value.ZSetValue[i].Member))
+		}
+	case value.Type == types.KeyTypeHash && len(value.HashValue) > 0:
+		hashKeys := slices.Sorted(maps.Keys(value.HashValue))
+		return len(hashKeys), func(vc *strings.Builder, i int) {
+			writeHashField(vc, hashKeys[i], formatPossibleJSON(value.HashValue[hashKeys[i]]))
+		}
+	case value.Type == types.KeyTypeStream && len(value.StreamValue) > 0:
+		return len(value.StreamValue), func(vc *strings.Builder, i int) {
+			entry := value.StreamValue[i]
+			jsonBytes, err := json.MarshalIndent(entry.Fields, "", "  ")
+			if err == nil {
+				fmt.Fprintf(vc, "%s:\n%s\n", entry.ID, string(jsonBytes))
+				return
+			}
+			fields := []string{}
+			for k, v := range entry.Fields {
+				fields = append(fields, fmt.Sprintf("%s=%v", k, v))
+			}
+			fmt.Fprintf(vc, "%s: %s\n", entry.ID, strings.Join(fields, ", "))
+		}
+	case value.Type == types.KeyTypeGeo && len(value.GeoValue) > 0:
+		return len(value.GeoValue), func(vc *strings.Builder, i int) {
+			g := value.GeoValue[i]
+			fmt.Fprintf(vc, "%s  (%.6f, %.6f)\n", g.Name, g.Longitude, g.Latitude)
+		}
+	}
+	return 0, nil
+}
+
+// renderDetailEntries writes entries [from, to) with write.
+func renderDetailEntries(write func(*strings.Builder, int), from, to int) string {
+	var vc strings.Builder
+	for i := from; i < to; i++ {
+		write(&vc, i)
+	}
+	return vc.String()
+}
+
+// detailBody returns the untrimmed detail text of value, holding at most limit entries of a collection.
+func detailBody(value types.RedisValue, limit int) string {
+	if n, write := detailEntries(value); write != nil {
+		return renderDetailEntries(write, 0, min(n, limit))
+	}
 	var vc strings.Builder
 	switch value.Type {
 	case types.KeyTypeString:
 		vc.WriteString(formatPossibleJSON(value.StringValue))
 	case types.KeyTypeList:
-		if len(value.ListValue) == 0 {
-			vc.WriteString("(empty list)")
-		} else {
-			for i, v := range value.ListValue {
-				fmt.Fprintf(&vc, "%d. %s\n", i, formatPossibleJSON(v))
-			}
-		}
+		vc.WriteString("(empty list)")
 	case types.KeyTypeSet:
-		if len(value.SetValue) == 0 {
-			vc.WriteString("(empty set)")
-		} else {
-			for _, v := range value.SetValue {
-				vc.WriteString("• ")
-				vc.WriteString(formatPossibleJSON(v))
-				vc.WriteString("\n")
-			}
-		}
+		vc.WriteString("(empty set)")
 	case types.KeyTypeZSet:
-		if len(value.ZSetValue) == 0 {
-			vc.WriteString("(empty sorted set)")
-		} else {
-			for _, v := range value.ZSetValue {
-				fmt.Fprintf(&vc, "%.2f: %s\n", v.Score, formatPossibleJSON(v.Member))
-			}
-		}
+		vc.WriteString("(empty sorted set)")
 	case types.KeyTypeHash:
-		if len(value.HashValue) == 0 {
-			vc.WriteString("(empty hash)")
-		} else {
-			hashKeys := make([]string, 0, len(value.HashValue))
-			for k := range value.HashValue {
-				hashKeys = append(hashKeys, k)
-			}
-			sort.Strings(hashKeys)
-			for _, k := range hashKeys {
-				writeHashField(&vc, k, formatPossibleJSON(value.HashValue[k]))
-			}
-		}
+		vc.WriteString("(empty hash)")
 	case types.KeyTypeStream:
-		if len(value.StreamValue) == 0 {
-			vc.WriteString("(empty stream)")
-		} else {
-			for _, entry := range value.StreamValue {
-				jsonBytes, err := json.MarshalIndent(entry.Fields, "", "  ")
-				if err == nil {
-					fmt.Fprintf(&vc, "%s:\n%s\n", entry.ID, string(jsonBytes))
-				} else {
-					fields := []string{}
-					for k, v := range entry.Fields {
-						fields = append(fields, fmt.Sprintf("%s=%v", k, v))
-					}
-					fmt.Fprintf(&vc, "%s: %s\n", entry.ID, strings.Join(fields, ", "))
-				}
-			}
-		}
+		vc.WriteString("(empty stream)")
 	case types.KeyTypeJSON:
 		vc.WriteString(formatPossibleJSON(value.JSONValue))
 	case types.KeyTypeHyperLogLog:
@@ -277,15 +297,14 @@ func buildDetailValueContent(value types.RedisValue) string {
 			vc.WriteString("(all bits are 0)")
 		}
 	case types.KeyTypeGeo:
-		if len(value.GeoValue) == 0 {
-			vc.WriteString("(empty geo set)")
-		} else {
-			for _, g := range value.GeoValue {
-				fmt.Fprintf(&vc, "%s  (%.6f, %.6f)\n", g.Name, g.Longitude, g.Latitude)
-			}
-		}
+		vc.WriteString("(empty geo set)")
 	}
-	body := strings.TrimSpace(vc.String())
+	return vc.String()
+}
+
+// finishDetail trims a detail body and appends the truncation marker.
+func finishDetail(value types.RedisValue, raw string) string {
+	body := strings.TrimSpace(raw)
 	if value.Truncated {
 		marker := fmt.Sprintf("(truncated — %d total)", value.TotalCount)
 		if body == "" {

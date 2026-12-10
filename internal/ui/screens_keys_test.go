@@ -1605,3 +1605,60 @@ func TestGetCollectionLength(t *testing.T) {
 		})
 	}
 }
+
+func TestDetailPaging(t *testing.T) {
+	press := func(t *testing.T, m Model, keys ...tea.KeyPressMsg) Model {
+		t.Helper()
+		for _, k := range keys {
+			result, _ := m.handleKeyDetailScreen(k)
+			m = result.(Model)
+		}
+		return m
+	}
+	load := func(t *testing.T, fields int) Model {
+		t.Helper()
+		m, _, _ := newTestModel(t)
+		v := types.RedisValue{Type: types.KeyTypeHash, HashValue: map[string]string{}}
+		for i := range fields {
+			v.HashValue[fmt.Sprintf("f%03d", i)] = "x"
+		}
+		m.CurrentKey = &types.RedisKey{Key: "h", Type: types.KeyTypeHash}
+		result, _ := m.Update(types.KeyValueLoadedMsg{Key: "h", Value: v, Rendered: detailBody(v, detailPageEntries)})
+		return result.(Model)
+	}
+	m := load(t, 130)
+	if m.detailShown != detailPageEntries || m.detailTotal != 130 || m.detailContentLines() != detailPageEntries {
+		t.Fatalf("first page = %d of %d, %d lines", m.detailShown, m.detailTotal, m.detailContentLines())
+	}
+	m = press(t, m, keyMsg('j'))
+	if m.detailShown != 2*detailPageEntries {
+		t.Errorf("nearing the end of a page loads the next: %d", m.detailShown)
+	}
+	for range 20 {
+		m = press(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+	}
+	if m.detailShown != 130 || !strings.HasSuffix(m.DetailRendered, "◆ f129: x") {
+		t.Errorf("paging stops at the last entry: %d", m.detailShown)
+	}
+	small := load(t, 3)
+	if small = press(t, small, keyMsg('j')); small.detailShown != 3 {
+		t.Errorf("a short value loads in one page: %d", small.detailShown)
+	}
+	m = load(t, 130)
+	m.Height = 200
+	if m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnd}); m.detailShown != 130 || m.DetailCursor != 129 {
+		t.Errorf("G loads every entry: shown %d cursor %d", m.detailShown, m.DetailCursor)
+	}
+	m = load(t, 130)
+	m.Height = 10
+	m = press(t, m, keyMsg('/'), keyMsg('f'), keyMsg('1'), keyMsg('2'), keyMsg('0'))
+	result, scan := m.Update(types.DetailSearchMsg{Seq: m.detailSearchSeq})
+	result, _ = result.(Model).Update(scan())
+	if m = result.(Model); m.detailShown != 130 || !strings.Contains(m.detailWrapped()[m.DetailCursor], "f120") {
+		t.Errorf("search renders the unseen pages and lands on the match: shown %d", m.detailShown)
+	}
+	tv := types.RedisValue{Type: types.KeyTypeList, ListValue: []string{"a"}, Truncated: true, TotalCount: 9}
+	if got := finishDetail(tv, detailBody(tv, 1)); got != "0. a\n(truncated — 9 total)" {
+		t.Errorf("finish = %q", got)
+	}
+}
