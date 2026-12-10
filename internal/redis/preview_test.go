@@ -7,6 +7,7 @@ import (
 
 	"github.com/davidbudnick/redis-tui/internal/types"
 	"github.com/klauspost/compress/s2"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // ---------------------------------------------------------------------------
@@ -640,6 +641,30 @@ func TestGetValuePreview_ProtobufS2(t *testing.T) {
 	}
 	if !strings.Contains(v.DecodedValue, "menu") {
 		t.Errorf("DecodedValue = %q", v.DecodedValue)
+	}
+}
+
+func TestGetValue_DecodesPastPreviewCap(t *testing.T) {
+	client, mr := setupTestClient(t)
+	var raw []byte
+	for i := range 4000 {
+		raw = protowire.AppendTag(raw, 1, protowire.BytesType)
+		raw = protowire.AppendString(raw, fmt.Sprintf("menu item number %06d", i))
+	}
+	mr.Set("proto:big", string(s2.Encode(nil, raw)))
+	preview, err := client.GetValuePreview("proto:big")
+	if err != nil {
+		t.Fatalf("GetValuePreview: %v", err)
+	}
+	full, err := client.GetValue("proto:big")
+	if err != nil {
+		t.Fatalf("GetValue: %v", err)
+	}
+	if !strings.Contains(preview.DecodedValue, "… truncated") {
+		t.Error("expected preview decode capped")
+	}
+	if strings.Contains(full.DecodedValue, "… truncated") || !strings.Contains(full.DecodedValue, "menu item number 003999") {
+		t.Errorf("expected full decode in detail, got %d bytes", len(full.DecodedValue))
 	}
 }
 

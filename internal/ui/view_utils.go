@@ -479,19 +479,33 @@ func wrapPlainLines(lines []string, width int) []string {
 			out = append(out, "")
 			continue
 		}
-		runes := []rune(line)
-		indent := []rune(line[:min(len(line)-len(strings.TrimLeft(line, " ")), width/2)])
-		for len(runes) > width {
-			cut := width
-			if sp := strings.LastIndex(string(runes[len(indent):width]), " "); sp > 0 {
-				cut = len(indent) + utf8.RuneCountInString(string(runes[len(indent):width])[:sp]) + 1
-			}
-			out = append(out, strings.TrimRight(string(runes[:cut]), " "))
-			runes = append(append([]rune{}, indent...), runes[cut:]...)
+		if utf8.RuneCountInString(line) <= width {
+			out = append(out, line)
+			continue
 		}
-		out = append(out, string(runes))
+		n := min(len(line)-len(strings.TrimLeft(line, " ")), width/2)
+		indent, rest := line[:n], []rune(line[n:])
+		for n+len(rest) > width {
+			take := width - n
+			if sp := lastSpace(rest[:take]); sp > 0 {
+				take = sp + 1
+			}
+			out = append(out, strings.TrimRight(indent+string(rest[:take]), " "))
+			rest = rest[take:]
+		}
+		out = append(out, indent+string(rest))
 	}
 	return out
+}
+
+// lastSpace returns the index of the last space rune in r, or -1.
+func lastSpace(r []rune) int {
+	for i := len(r) - 1; i >= 0; i-- {
+		if r[i] == ' ' {
+			return i
+		}
+	}
+	return -1
 }
 
 // detailBoxWidth is the centered detail value box width for the current terminal size.

@@ -23,6 +23,8 @@ func (m Model) focusedInputValue() (string, bool) {
 		if m.Inputs.PatternInput.Focused() {
 			return m.Inputs.PatternInput.Value(), true
 		}
+	case types.ScreenKeyDetail:
+		return focusedValue(m.Inputs.DetailSearchInput)
 	case types.ScreenAddKey:
 		return focusedValue(m.AddKeyInputs...)
 	case types.ScreenAddToCollection:

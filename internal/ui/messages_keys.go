@@ -42,7 +42,11 @@ func (m Model) handleKeyValueLoadedMsg(msg types.KeyValueLoadedMsg) (tea.Model, 
 		m.StatusMsg = "Error: " + msg.Err.Error()
 	} else {
 		m.CurrentValue = msg.Value
-		m.DetailRendered = buildDetailValueContent(msg.Value)
+		m.detailMatches = nil
+		m.DetailRendered = msg.Rendered
+		if m.DetailRendered == "" {
+			m.DetailRendered = buildDetailValueContent(msg.Value)
+		}
 		m.DetailScroll = 0
 		m.DetailCursor = 0
 		// On-demand type resolution: fill in type if it was not fetched during scan,
@@ -221,7 +225,7 @@ func (m Model) handleValueEditedMsg(msg types.ValueEditedMsg) (tea.Model, tea.Cm
 	m.StatusMsg = "Value updated"
 	m.Screen = types.ScreenKeyDetail
 	if m.CurrentKey != nil {
-		return m, m.Cmds.LoadKeyValue(m.CurrentKey.Key)
+		return m, m.loadKeyValue(m.CurrentKey.Key)
 	}
 	return m, nil
 }
@@ -236,7 +240,7 @@ func (m Model) handleItemAddedToCollectionMsg(msg types.ItemAddedToCollectionMsg
 	m.Screen = types.ScreenKeyDetail
 	m.resetAddCollectionInputs()
 	if m.CurrentKey != nil {
-		return m, m.Cmds.LoadKeyValue(m.CurrentKey.Key)
+		return m, m.loadKeyValue(m.CurrentKey.Key)
 	}
 	return m, nil
 }
@@ -249,7 +253,7 @@ func (m Model) handleItemRemovedFromCollectionMsg(msg types.ItemRemovedFromColle
 	}
 	m.StatusMsg = "Item removed"
 	if m.CurrentKey != nil {
-		return m, m.Cmds.LoadKeyValue(m.CurrentKey.Key)
+		return m, m.loadKeyValue(m.CurrentKey.Key)
 	}
 	return m, nil
 }

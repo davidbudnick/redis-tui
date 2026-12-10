@@ -173,6 +173,8 @@ type Model struct {
 	previewBytes    int
 	previewGen      int
 	previewStale    bool
+	detailWrap      *wrapCache
+	detailMatches   []int
 
 	// Live metrics dashboard
 	LiveMetrics       *types.LiveMetrics
@@ -221,6 +223,8 @@ type ModelInputs struct {
 	CompareKey2Input textinput.Model
 	JSONPathInput    textinput.Model
 	ConfigEditInput  textinput.Model
+
+	DetailSearchInput textinput.Model
 }
 
 type ActionType string
@@ -245,6 +249,7 @@ func NewModel() Model {
 		SortBy:             "name",
 		SortAsc:            true,
 		TreeExpanded:       make(map[string]bool),
+		detailWrap:         &wrapCache{},
 		TreeSeparator:      ":",
 		SelectedBulkKeys:   make(map[string]bool),
 		WatchInterval:      time.Second * 2,
@@ -269,6 +274,8 @@ func NewModel() Model {
 			CompareKey2Input: createTextInput("Second key", 40),
 			JSONPathInput:    createTextInput("JSONPath expression (e.g., $.name)", 40),
 			ConfigEditInput:  createTextInput("New value", 50),
+
+			DetailSearchInput: createTextInput("Search value...", 40),
 		},
 		inputsInitialized: true,
 	}

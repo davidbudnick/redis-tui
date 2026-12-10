@@ -181,7 +181,7 @@ func TestWriteMessage_InvalidTagStops(t *testing.T) {
 	b = append(b, encodeVarintField(1, 1)...)
 	b = append(b, 0x00) // field 0 tag
 	var sb strings.Builder
-	writeMessage(&sb, b, 0)
+	writeMessage(&sb, b, 0, maxDecodeText)
 	if !strings.Contains(sb.String(), "1: 1") {
 		t.Errorf("expected first field rendered, got %q", sb.String())
 	}
@@ -196,7 +196,7 @@ func TestFormatProtobuf_FixedTypesAndOpaque(t *testing.T) {
 	b = protowire.AppendTag(b, 3, protowire.BytesType)
 	b = protowire.AppendBytes(b, []byte{0x00, 0x01, 0xff})
 
-	text, ok := formatProtobuf(b)
+	text, ok := formatProtobuf(b, maxDecodeText)
 	if !ok {
 		t.Fatal("formatProtobuf failed")
 	}
@@ -206,7 +206,7 @@ func TestFormatProtobuf_FixedTypesAndOpaque(t *testing.T) {
 }
 
 func TestFormatProtobuf_Invalid(t *testing.T) {
-	if _, ok := formatProtobuf([]byte{0xff}); ok {
+	if _, ok := formatProtobuf([]byte{0xff}, maxDecodeText); ok {
 		t.Error("invalid should fail")
 	}
 }
@@ -217,7 +217,7 @@ func TestWriteMessage_TruncationBySize(t *testing.T) {
 	for i := 0; i < 400; i++ {
 		b = append(b, encodeStringField(1, payload)...)
 	}
-	text, ok := formatProtobuf(b)
+	text, ok := formatProtobuf(b, maxDecodeText)
 	if !ok {
 		t.Fatal("formatProtobuf failed on large message")
 	}
@@ -233,7 +233,7 @@ func TestWriteMessage_TruncationByFieldCount(t *testing.T) {
 	for i := 0; i < maxFields+10; i++ {
 		b = append(b, encodeVarintField(1, uint64(i%128))...)
 	}
-	text, ok := formatProtobuf(b)
+	text, ok := formatProtobuf(b, maxDecodeText)
 	if !ok {
 		t.Fatal("formatProtobuf failed")
 	}
@@ -248,7 +248,7 @@ func TestWriteBytesField_MaxDepth(t *testing.T) {
 	for d := 0; d < maxDepth+2; d++ {
 		inner = encodeNested(1, inner)
 	}
-	text, ok := formatProtobuf(inner)
+	text, ok := formatProtobuf(inner, maxDecodeText)
 	if !ok {
 		t.Fatal("formatProtobuf failed for deep nest")
 	}

@@ -1241,6 +1241,89 @@ func TestHandleKeyDetailScreen(t *testing.T) {
 	})
 }
 
+func TestDetailSearch(t *testing.T) {
+	press := func(t *testing.T, m Model, keys ...tea.KeyPressMsg) Model {
+		t.Helper()
+		for _, k := range keys {
+			result, _ := m.handleKeyDetailScreen(k)
+			m = result.(Model)
+		}
+		return m
+	}
+	typed := func(s string) []tea.KeyPressMsg {
+		var out []tea.KeyPressMsg
+		for _, r := range s {
+			out = append(out, keyMsg(r))
+		}
+		return out
+	}
+	newDetail := func(t *testing.T) Model {
+		m, _, _ := newTestModel(t)
+		m.Screen = types.ScreenKeyDetail
+		m.CurrentKey = &types.RedisKey{Key: "k", Type: types.KeyTypeString}
+		m.CurrentValue = types.RedisValue{Type: types.KeyTypeString}
+		m.DetailRendered = "alpha\nBeta\ngamma\nbeta two"
+		return m
+	}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+
+	t.Run("finds matches ignoring case and cycles both ways", func(t *testing.T) {
+		m := press(t, newDetail(t), append(append([]tea.KeyPressMsg{keyMsg('/')}, typed("beta")...), enter)...)
+		if m.DetailCursor != 1 || m.StatusMsg != `Match 1/2 for "beta"` {
+			t.Fatalf("expected first match, got cursor %d status %q", m.DetailCursor, m.StatusMsg)
+		}
+		if m = press(t, m, keyMsg('n')); m.DetailCursor != 3 {
+			t.Errorf("expected n to reach line 3, got %d", m.DetailCursor)
+		}
+		if m = press(t, m, keyMsg('n')); m.DetailCursor != 1 {
+			t.Errorf("expected n to wrap to line 1, got %d", m.DetailCursor)
+		}
+		if m = press(t, m, keyMsg('N')); m.DetailCursor != 3 {
+			t.Errorf("expected N to wrap back to line 3, got %d", m.DetailCursor)
+		}
+	})
+	t.Run("q and ? type into the query", func(t *testing.T) {
+		m := newDetail(t)
+		m = press(t, m, keyMsg('/'))
+		result, _ := m.Update(keyMsg('q'))
+		m = result.(Model)
+		if m.Inputs.DetailSearchInput.Value() != "q" || m.Screen != types.ScreenKeyDetail {
+			t.Errorf("expected q typed into search, got %q on %v", m.Inputs.DetailSearchInput.Value(), m.Screen)
+		}
+		if !strings.Contains(m.viewKeyDetail(), "q") {
+			t.Error("expected search input in view")
+		}
+	})
+	t.Run("no match and esc", func(t *testing.T) {
+		m := press(t, newDetail(t), append(append([]tea.KeyPressMsg{keyMsg('/')}, typed("zzz")...), enter)...)
+		if m.StatusMsg != `No matches for "zzz"` {
+			t.Errorf("expected no-match status, got %q", m.StatusMsg)
+		}
+		m = press(t, m, keyMsg('/'), tea.KeyPressMsg{Code: tea.KeyEsc})
+		if m.Inputs.DetailSearchInput.Focused() || m.Screen != types.ScreenKeyDetail {
+			t.Error("expected esc to close search and stay in detail")
+		}
+		m.StatusMsg = ""
+		if m = press(t, m, keyMsg('/'), enter, keyMsg('n')); m.StatusMsg != "" || m.detailMatches != nil {
+			t.Errorf("expected an empty query to find nothing, got %q", m.StatusMsg)
+		}
+	})
+}
+
+func TestLoadKeyValue(t *testing.T) {
+	m, mock, _ := newTestModel(t)
+	if err := mock.Connect(types.Connection{}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	mock.SetKey("k", types.RedisValue{Type: types.KeyTypeString, StringValue: "hello"}, types.KeyTypeString, 0)
+	if msg := m.loadKeyValue("k")().(types.KeyValueLoadedMsg); msg.Rendered != "hello" {
+		t.Errorf("expected body built off the UI goroutine, got %q", msg.Rendered)
+	}
+	if msg := m.loadKeyValue("missing")().(types.KeyValueLoadedMsg); msg.Err == nil || msg.Rendered != "" {
+		t.Errorf("expected error without a body, got %+v", msg)
+	}
+}
+
 func TestCreateVimEditor(t *testing.T) {
 	ed := createVimEditor("hello", 80, 24, "f.txt")
 	if ed == nil {

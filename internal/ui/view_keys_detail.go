@@ -62,9 +62,7 @@ func (m Model) viewKeyDetail() string {
 		Padding(1, 2).
 		Width(boxWidth)
 
-	valueStr := m.detailValueContent()
-	// Wrap to the box content width so scroll line counts match what is painted.
-	valueLines := wrapPlainLines(strings.Split(valueStr, "\n"), contentWidth)
+	valueLines := m.detailWrapped()
 	maxVisible := detailMaxVisible(m.Height)
 
 	// Derive a display scroll that keeps the cursor visible without mutating model state
@@ -99,7 +97,11 @@ func (m Model) viewKeyDetail() string {
 	b.WriteString(valueBox.Render(display.String()))
 	b.WriteString("\n\n")
 
-	helpText := "j/k:move  t:TTL  d:del  r:refresh  R:rename  c:copy"
+	if m.Inputs.DetailSearchInput.Focused() {
+		b.WriteString(m.Inputs.DetailSearchInput.View())
+		return b.String()
+	}
+	helpText := "j/k:move  /:search  n/N:match  t:TTL  d:del  r:refresh  R:rename  c:copy"
 	switch m.CurrentKey.Type {
 	case types.KeyTypeJSON:
 		helpText += "  e:edit"
@@ -121,8 +123,27 @@ func (m Model) viewKeyDetail() string {
 }
 
 func (m Model) detailContentLines() int {
-	lines := wrapPlainLines(strings.Split(m.detailValueContent(), "\n"), detailContentWidth(detailBoxWidth(m.Width)))
-	return len(lines)
+	return len(m.detailWrapped())
+}
+
+// wrapCache holds the detail body wrapped for one content string and width.
+type wrapCache struct {
+	content string
+	width   int
+	lines   []string
+}
+
+// detailWrapped returns the detail body wrapped to the box width, reusing the last wrap when neither changed.
+func (m Model) detailWrapped() []string {
+	content, width := m.detailValueContent(), detailContentWidth(detailBoxWidth(m.Width))
+	if c := m.detailWrap; c != nil && c.width == width && c.content == content {
+		return c.lines
+	}
+	lines := wrapPlainLines(strings.Split(content, "\n"), width)
+	if m.detailWrap != nil {
+		*m.detailWrap = wrapCache{content: content, width: width, lines: lines}
+	}
+	return lines
 }
 
 // detailLastLine is the last selectable line index in the detail value body.

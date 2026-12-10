@@ -11,7 +11,7 @@ const (
 	previewMaxItems       = 100
 	previewMaxStringBytes = 64 * 1024
 	detailMaxItems        = 1000
-	detailMaxStringBytes  = 1024 * 1024
+	detailMaxStringBytes  = 16 << 20
 )
 
 // GetValuePreview retrieves a bounded preview of a key's value. Unlike
@@ -34,7 +34,8 @@ func markTruncated(value *types.RedisValue, total int64, fetched int) {
 }
 
 // getValueBounded loads a key with collection/string caps. When deferTruncatedBinary
-// is true, truncated non-protobuf binary stays typed as string (preview path).
+// is true (preview path), truncated non-protobuf binary stays typed as string and
+// decoded text is capped; otherwise binary values decode in full.
 func (c *Client) getValueBounded(key string, maxItems int, maxStringBytes int64, deferTruncatedBinary bool) (types.RedisValue, error) {
 	keyType, err := c.cmdable().Type(c.ctx, key).Result()
 	if err != nil {
@@ -107,7 +108,11 @@ func (c *Client) fetchString(key string, value *types.RedisValue, maxBytes int64
 		return nil
 	}
 
-	if decoded, ok := decode.TryBinary([]byte(val)); ok {
+	tryBinary := decode.TryBinaryFull
+	if deferTruncatedBinary {
+		tryBinary = decode.TryBinary
+	}
+	if decoded, ok := tryBinary([]byte(val)); ok {
 		value.Type = types.KeyTypeProtobuf
 		value.DecodedValue = decoded.Text
 		value.DecodedFormat = decoded.Format
