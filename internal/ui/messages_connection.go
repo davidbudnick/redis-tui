@@ -91,6 +91,7 @@ func (m Model) handleConnectedMsg(msg types.ConnectedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.ConnectionError = ""
 	m.Keys = nil
+	m.keysGen++
 	m.KeyCursor = 0
 	m.SelectedKeyIdx = 0
 	m.KeyPattern = ""
@@ -113,6 +114,7 @@ func (m Model) handleConnectedMsg(msg types.ConnectedMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleDisconnectedMsg() (tea.Model, tea.Cmd) {
 	m.CurrentConn = nil
 	m.Keys = nil
+	m.keysGen++
 	m.CurrentKey = nil
 	m.LiveMetrics = nil
 	m.LiveMetricsActive = false

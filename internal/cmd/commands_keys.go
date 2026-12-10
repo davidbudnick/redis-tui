@@ -24,20 +24,27 @@ func (c *Commands) LoadKeys(pattern string, cursor uint64, count int64) tea.Cmd 
 // maxGroupKeys caps how many keys LoadGroupKeys gathers for one pattern.
 var maxGroupKeys = 50000
 
-// LoadGroupKeys scans every key matching the glob pattern, up to maxGroupKeys.
-func (c *Commands) LoadGroupKeys(pattern string) tea.Cmd {
+// LoadGroupKeys scans every key matching any of the glob patterns, up to maxGroupKeys in all.
+func (c *Commands) LoadGroupKeys(patterns ...string) tea.Cmd {
+	pattern := patterns[0]
 	return func() tea.Msg {
 		if c.redis == nil {
 			return types.GroupKeysLoadedMsg{Pattern: pattern}
 		}
 		var all []types.RedisKey
 		var cursor uint64
-		for first := true; first || (cursor != 0 && len(all) < maxGroupKeys); first = false {
-			keys, next, err := c.redis.ScanKeys(pattern, cursor, 1000)
-			if err != nil {
-				return types.GroupKeysLoadedMsg{Pattern: pattern, Err: err}
+		for _, p := range patterns {
+			if len(all) >= maxGroupKeys {
+				cursor = 1
+				break
 			}
-			all, cursor = append(all, keys...), next
+			for first := true; first || (cursor != 0 && len(all) < maxGroupKeys); first = false {
+				keys, next, err := c.redis.ScanKeys(p, cursor, 1000)
+				if err != nil {
+					return types.GroupKeysLoadedMsg{Pattern: pattern, Err: err}
+				}
+				all, cursor = append(all, keys...), next
+			}
 		}
 		more := cursor != 0 || len(all) > maxGroupKeys
 		return types.GroupKeysLoadedMsg{Pattern: pattern, Keys: all[:min(len(all), maxGroupKeys)], More: more}

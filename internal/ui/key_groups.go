@@ -380,7 +380,7 @@ func (m Model) openGroup(path, glob string) (Model, tea.Cmd, bool) {
 	if m.KeyCursor == 0 || (m.KeyPattern != "" && m.KeyPattern != "*") {
 		return m, nil, true
 	}
-	load, gen := m.Cmds.LoadGroupKeys(glob+globEscaper.Replace(m.groupSep)+"*"), m.previewGen
+	load, gen := m.Cmds.LoadGroupKeys(glob, glob+globEscaper.Replace(m.groupSep)+"*"), m.keysGen
 	return m, func() tea.Msg {
 		msg := load()
 		if g, ok := msg.(types.GroupKeysLoadedMsg); ok {

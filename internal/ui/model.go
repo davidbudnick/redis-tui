@@ -175,14 +175,18 @@ type Model struct {
 	// detailGen counts detail loads; detailPending is set while a page renders off the UI goroutine.
 	detailGen     int
 	detailPending bool
+	// detailWantAll records a jump to the end asked for while a page was rendering.
+	detailWantAll bool
 
 	previewCache    map[string]cachedPreview
 	previewInflight map[string]bool
 	previewBytes    int
 	previewGen      int
-	previewStale    bool
-	detailWrap      *wrapCache
-	detailMatches   []int
+	// keysGen counts key-list replacements so group scans started before one are dropped.
+	keysGen       int
+	previewStale  bool
+	detailWrap    *wrapCache
+	detailMatches []int
 	// detailHits are the width-independent search hits; detailMatches holds their rows at detailMatchWidth.
 	detailHits       []types.DetailMatch
 	detailMatchWidth int

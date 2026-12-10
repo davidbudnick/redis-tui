@@ -658,7 +658,11 @@ func (m Model) jumpDetailMatch(dir int) Model {
 // growDetail renders the next page of collection entries off the UI goroutine once the cursor nears the end of what is shown,
 // or every remaining entry when all is set.
 func (m *Model) growDetail(all bool) tea.Cmd {
-	if m.detailPending || m.detailShown >= m.detailTotal || !all && m.DetailCursor+2*detailMaxVisible(m.Height) < m.detailContentLines() {
+	if m.detailPending {
+		m.detailWantAll = m.detailWantAll || all
+		return nil
+	}
+	if m.detailShown >= m.detailTotal || !all && m.DetailCursor+2*detailMaxVisible(m.Height) < m.detailContentLines() {
 		return nil
 	}
 	m.detailPending = true
@@ -679,6 +683,14 @@ func (m Model) handleDetailPageMsg(msg types.DetailPageMsg) (tea.Model, tea.Cmd)
 		return m, nil
 	}
 	m.detailPending = false
+	if m.detailWantAll {
+		m.detailWantAll = false
+		if msg.From == m.detailShown {
+			m.detailRaw += msg.Raw
+			m.detailShown = msg.To
+		}
+		return m, m.growDetail(true)
+	}
 	if msg.From != m.detailShown {
 		return m, nil
 	}
