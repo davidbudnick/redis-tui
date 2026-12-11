@@ -930,6 +930,22 @@ func TestSplitObjectGraphOnlyForObjectGraphs(t *testing.T) {
 	}
 }
 
+func TestObjectGraphRootsOnlyForObjectGraphs(t *testing.T) {
+	for _, format := range []string{"gzip+text", "zstd+text"} {
+		v := types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: format, DecodedValue: `{"a":"{\"b\":1}"}`}
+		if root := objectGraphRoots(v); root != nil {
+			t.Errorf("%s roots = %q, want nil", format, root)
+		}
+		if root, body := splitObjectGraph(v); root != nil || !strings.Contains(body, "\"b\": 1") {
+			t.Errorf("%s split = %q, %q, want expanded JSON", format, root, body)
+		}
+	}
+	graph := types.RedisValue{Type: types.KeyTypeProtobuf, DecodedFormat: "gzip+binary", DecodedValue: "10001234\n\nBookDto\n  a"}
+	if root := objectGraphRoots(graph); strings.Join(root, ",") != "10001234" {
+		t.Errorf("gzip+binary roots = %q", root)
+	}
+}
+
 func TestDetailLayout_RebuildsOnWidthChange(t *testing.T) {
 	m, _, _ := newTestModel(t)
 	m.DetailRendered = strings.Repeat("word ", 100)

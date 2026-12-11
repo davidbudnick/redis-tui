@@ -349,6 +349,9 @@ func splitObjectGraph(v types.RedisValue) ([]string, string) {
 
 // objectGraphRoots returns the root values of a gzip object graph for the header line.
 func objectGraphRoots(v types.RedisValue) []string {
+	if v.DecodedFormat != "gzip+binary" {
+		return nil
+	}
 	root, _ := splitObjectGraph(v)
 	return root
 }
