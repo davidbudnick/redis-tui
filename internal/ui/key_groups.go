@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -408,17 +409,17 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 	var b strings.Builder
 	rows := m.groupRows()
-	slots, folders := m.keyColors()
+	sep := m.keySep()
 	sel, start, end := windowRange(m.groupIdx, len(rows), visible)
 	for i := start; i < end; i++ {
 		r := rows[i]
-		label, tail := escapeControl(r.name), ""
+		name, icon, tail := escapeControl(r.name), "", ""
 		if r.group {
-			icon := "▸ "
+			icon = "▸ "
 			if r.open {
 				icon = "▾ "
 			}
-			label, tail = icon+label, fmt.Sprintf("  %d", r.count)
+			tail = fmt.Sprintf("  %d", r.count)
 			if r.ids > 0 {
 				tail = fmt.Sprintf("  %d × %s", r.ids, r.kinds)
 				if r.kinds == "" {
@@ -427,27 +428,29 @@ func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 			}
 		}
 		width := max(keyWidth-utf8.RuneCountInString(r.guide)-utf8.RuneCountInString(tail), 4)
-		label = truncateRunes(label, width)
-		slot := -1
-		if !r.group {
-			slot = slots[r.keyIdx]
-		} else if s, ok := folders[r.path]; ok {
-			slot = s
+		label := truncateRunes(icon+name, width)
+		cut, ell := label[len(icon):], ""
+		if label != icon+name {
+			cut, ell = strings.TrimSuffix(cut, "…"), "…"
 		}
 		pad := strings.Repeat(" ", max(keyWidth-utf8.RuneCountInString(r.guide+label+tail), 0))
-		nameStyle := normalStyle
-		if r.group {
-			nameStyle = keyStyle
+		nameStyle, iconPart, color := normalStyle, "", ""
+		if r.ids > 0 {
+			color = idColor
 		}
-		if i == sel && slot >= 0 {
-			b.WriteString(selectedStyle.Render("▶ "+r.guide) + keyColorStyle(nameStyle, slot, true).Render(label) + selectedStyle.Render(tail+pad))
-		} else if i == sel {
-			b.WriteString(selectedStyle.Render("▶ " + r.guide + label + tail + pad))
-		} else {
-			if slot >= 0 {
-				nameStyle = keyColorStyle(nameStyle, slot, false)
+		if r.group {
+			first, _, _ := strings.Cut(name, sep)
+			iconColor := color
+			if iconColor == "" {
+				iconColor = segmentColor(first)
 			}
-			b.WriteString("  " + dimStyle.Render(r.guide) + nameStyle.Render(label) + dimStyle.Render(tail) + pad)
+			nameStyle = keyStyle
+			iconPart = keyStyle.Foreground(lipgloss.Color(iconColor)).Render(icon)
+		}
+		if i == sel {
+			b.WriteString(selectedStyle.Render("▶ "+r.guide+icon) + paintKey(nameStyle, name, cut, sep, color, true) + selectedStyle.Render(ell+tail+pad))
+		} else {
+			b.WriteString("  " + dimStyle.Render(r.guide) + iconPart + paintKey(nameStyle, name, cut, sep, color, false) + normalStyle.Render(ell) + dimStyle.Render(tail) + pad)
 		}
 		if !r.group {
 			key := m.Keys[r.keyIdx]

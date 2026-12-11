@@ -152,13 +152,9 @@ func (m Model) viewKeysListOnly() string {
 				}
 			}
 
-			slots, _ := m.keyColors()
+			sep := m.keySep()
 			for i := startIdx; i < endIdx; i++ {
 				key := m.Keys[i]
-				keyName := escapeControl(key.Key)
-				if len(keyName) > 40 {
-					keyName = keyName[:37] + "..."
-				}
 
 				ttlStr := "∞"
 				var ttlStyleLocal lipgloss.Style
@@ -182,15 +178,11 @@ func (m Model) viewKeysListOnly() string {
 				typePart := getTypeStyle(key.Type).Render(fmt.Sprintf("%-12s", key.Type))
 				ttlPart := ttlStyleLocal.Render(fmt.Sprintf("%-15s", ttlStr))
 
-				line := fmt.Sprintf("%-40s %s %s", keyName, typePart, ttlPart)
-				if cell, ok := flatKeyCell(keyName, slots[i], 40, i == selectedIdx); ok && i == selectedIdx {
+				cell := m.flatKeyCell(sep, i, 40, i == selectedIdx)
+				if i == selectedIdx {
 					b.WriteString(selectedStyle.Render("▶ ") + cell + selectedStyle.Render(fmt.Sprintf(" %-12s %-15s", key.Type, ttlStr)))
-				} else if ok {
-					b.WriteString(normalStyle.Render("  ") + cell + " " + typePart + " " + ttlPart)
-				} else if i == selectedIdx {
-					b.WriteString(selectedStyle.Render("▶ " + fmt.Sprintf("%-40s %-12s %-15s", keyName, key.Type, ttlStr)))
 				} else {
-					b.WriteString(normalStyle.Render("  ") + line)
+					b.WriteString(normalStyle.Render("  ") + cell + " " + typePart + " " + ttlPart)
 				}
 				b.WriteString("\n")
 			}
@@ -312,17 +304,11 @@ func (m Model) buildKeysListPanel(width int) string {
 
 	selectedIdx, startIdx, endIdx := m.keysWindow()
 
-	slots, _ := m.keyColors()
+	sep := m.keySep()
 
 	// Render keys
 	for i := startIdx; i < endIdx; i++ {
 		key := m.Keys[i]
-
-		// Truncate key name if needed
-		keyName := escapeControl(key.Key)
-		if len(keyName) > keyWidth {
-			keyName = keyName[:keyWidth-3] + "..."
-		}
 
 		ttlStr := shortTTL(key)
 
@@ -331,10 +317,7 @@ func (m Model) buildKeysListPanel(width int) string {
 			typeStyled := getTypeStyleBold(key.Type).Render(fmt.Sprintf("%-*s", typeWidth, key.Type))
 
 			cursor := selectedStyle.Render("▶ ")
-			keyPart := selectedStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyName))
-			if cell, ok := flatKeyCell(keyName, slots[i], keyWidth, true); ok {
-				keyPart = cell
-			}
+			keyPart := m.flatKeyCell(sep, i, keyWidth, true)
 
 			b.WriteString(cursor)
 			b.WriteString(keyPart)
@@ -347,10 +330,7 @@ func (m Model) buildKeysListPanel(width int) string {
 			typeStyled := getTypeStyle(key.Type).Render(fmt.Sprintf("%-*s", typeWidth, key.Type))
 
 			b.WriteString("  ")
-			keyPart := normalStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyName))
-			if cell, ok := flatKeyCell(keyName, slots[i], keyWidth, false); ok {
-				keyPart = cell
-			}
+			keyPart := m.flatKeyCell(sep, i, keyWidth, false)
 			b.WriteString(keyPart)
 			b.WriteString("  ")
 			b.WriteString(typeStyled)
