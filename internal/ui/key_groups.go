@@ -408,6 +408,7 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 	var b strings.Builder
 	rows := m.groupRows()
+	spans, slots := m.keyColors()
 	sel, start, end := windowRange(m.groupIdx, len(rows), visible)
 	for i := start; i < end; i++ {
 		r := rows[i]
@@ -425,9 +426,18 @@ func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 				}
 			}
 		}
-		label = truncateRunes(label, max(keyWidth-utf8.RuneCountInString(r.guide)-utf8.RuneCountInString(tail), 4))
+		width := max(keyWidth-utf8.RuneCountInString(r.guide)-utf8.RuneCountInString(tail), 4)
+		label = truncateRunes(label, width)
+		styled, plain, ok := groupLeafLabel(r, m.Keys, spans, slots, width, i == sel)
+		if ok {
+			label = plain
+		}
 		pad := strings.Repeat(" ", max(keyWidth-utf8.RuneCountInString(r.guide+label+tail), 0))
-		if i == sel {
+		if i == sel && ok {
+			b.WriteString(selectedStyle.Render("▶ "+r.guide) + styled + selectedStyle.Render(pad))
+		} else if ok {
+			b.WriteString("  " + dimStyle.Render(r.guide) + styled + pad)
+		} else if i == sel {
 			b.WriteString(selectedStyle.Render("▶ " + r.guide + label + tail + pad))
 		} else {
 			nameStyle := normalStyle

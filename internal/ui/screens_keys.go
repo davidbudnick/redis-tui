@@ -386,6 +386,7 @@ func (m *Model) sortKeys() {
 		return !less
 	})
 	m.groupMemo.reset()
+	m.idMemo.reset()
 }
 
 func (m Model) handleKeyDetailScreen(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

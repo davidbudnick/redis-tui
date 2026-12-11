@@ -152,6 +152,7 @@ func (m Model) viewKeysListOnly() string {
 				}
 			}
 
+			spans, slots := m.keyColors()
 			for i := startIdx; i < endIdx; i++ {
 				key := m.Keys[i]
 				keyName := escapeControl(key.Key)
@@ -182,7 +183,11 @@ func (m Model) viewKeysListOnly() string {
 				ttlPart := ttlStyleLocal.Render(fmt.Sprintf("%-15s", ttlStr))
 
 				line := fmt.Sprintf("%-40s %s %s", keyName, typePart, ttlPart)
-				if i == selectedIdx {
+				if cell, ok := flatKeyCell(key.Key, spans[i], slots[i], 40, i == selectedIdx); ok && i == selectedIdx {
+					b.WriteString(selectedStyle.Render("▶ ") + cell + selectedStyle.Render(fmt.Sprintf(" %-12s %-15s", key.Type, ttlStr)))
+				} else if ok {
+					b.WriteString(normalStyle.Render("  ") + cell + " " + typePart + " " + ttlPart)
+				} else if i == selectedIdx {
 					b.WriteString(selectedStyle.Render("▶ " + fmt.Sprintf("%-40s %-12s %-15s", keyName, key.Type, ttlStr)))
 				} else {
 					b.WriteString(normalStyle.Render("  ") + line)
@@ -307,6 +312,8 @@ func (m Model) buildKeysListPanel(width int) string {
 
 	selectedIdx, startIdx, endIdx := m.keysWindow()
 
+	spans, slots := m.keyColors()
+
 	// Render keys
 	for i := startIdx; i < endIdx; i++ {
 		key := m.Keys[i]
@@ -325,6 +332,9 @@ func (m Model) buildKeysListPanel(width int) string {
 
 			cursor := selectedStyle.Render("▶ ")
 			keyPart := selectedStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyName))
+			if cell, ok := flatKeyCell(key.Key, spans[i], slots[i], keyWidth, true); ok {
+				keyPart = cell
+			}
 
 			b.WriteString(cursor)
 			b.WriteString(keyPart)
@@ -337,7 +347,11 @@ func (m Model) buildKeysListPanel(width int) string {
 			typeStyled := getTypeStyle(key.Type).Render(fmt.Sprintf("%-*s", typeWidth, key.Type))
 
 			b.WriteString("  ")
-			b.WriteString(normalStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyName)))
+			keyPart := normalStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyName))
+			if cell, ok := flatKeyCell(key.Key, spans[i], slots[i], keyWidth, false); ok {
+				keyPart = cell
+			}
+			b.WriteString(keyPart)
 			b.WriteString("  ")
 			b.WriteString(typeStyled)
 			b.WriteString("  ")
