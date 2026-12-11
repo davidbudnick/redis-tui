@@ -125,6 +125,7 @@ func (m Model) handleRegexSearchResultMsg(msg types.RegexSearchResultMsg) (tea.M
 	} else {
 		m.Keys = msg.Keys
 		m.keysGen++
+		m.pinKeySep()
 		m.Screen = types.ScreenKeys
 		m.StatusMsg = "Found " + strconv.Itoa(len(msg.Keys)) + " keys"
 	}
@@ -138,6 +139,7 @@ func (m Model) handleFuzzySearchResultMsg(msg types.FuzzySearchResultMsg) (tea.M
 	} else {
 		m.Keys = msg.Keys
 		m.keysGen++
+		m.pinKeySep()
 		m.Screen = types.ScreenKeys
 		m.StatusMsg = "Found " + strconv.Itoa(len(msg.Keys)) + " keys"
 	}

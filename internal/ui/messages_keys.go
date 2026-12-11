@@ -30,6 +30,7 @@ func (m Model) handleKeysLoadedMsg(msg types.KeysLoadedMsg) (tea.Model, tea.Cmd)
 		} else {
 			m.Keys = appendNewKeys(m.Keys, msg.Keys)
 		}
+		m.pinKeySep()
 		m.KeyCursor = msg.Cursor
 		m.TotalKeys = msg.TotalKeys
 		return m, m.selectKeyPreview()
