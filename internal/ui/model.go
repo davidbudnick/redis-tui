@@ -45,6 +45,7 @@ type Model struct {
 	helpCursor        int
 	groupView         bool
 	groupSep          string
+	colorSep          string
 	groupOpen         map[string]bool
 	groupMemo         *groupCache
 	groupIdx          int

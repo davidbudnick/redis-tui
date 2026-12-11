@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
@@ -322,5 +323,44 @@ func TestGroupRowsColored(t *testing.T) {
 	}
 	if !strings.Contains(tree, seg(keyStyle, "113", "stats")) || !strings.Contains(tree, seg(normalStyle, "75", "weekly")) {
 		t.Errorf("tree does not share segment colors with the flat list:\n%s", tree)
+	}
+}
+
+func TestKeySepStableAcrossFilterAndPaging(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	load := func(cursor uint64, names ...string) {
+		t.Helper()
+		keys := make([]types.RedisKey, 0, len(names))
+		for _, n := range names {
+			keys = append(keys, types.RedisKey{Key: n})
+		}
+		m.KeyCursor = cursor
+		result, _ := m.handleKeysLoadedMsg(types.KeysLoadedMsg{Keys: keys})
+		m = result.(Model)
+	}
+	order := seg(normalStyle, segmentColor("order:1001:items"), "order:1001:items")
+	check := func(step, want string) {
+		t.Helper()
+		if got := m.keySep(); got != want {
+			t.Errorf("%s: keySep = %q, want %q", step, got, want)
+		}
+		if cell := m.flatKeyCell(m.keySep(), 0, 40, false); want == "/" && !strings.Contains(cell, order) {
+			t.Errorf("%s: order key recolored: %q", step, cell)
+		}
+	}
+	load(0, "order:1001:items", "app/config", "app/stats")
+	check("first load", "/")
+	load(0, "order:1001:items")
+	check("filtered to order*", "/")
+	load(7, "a:b", "c:d", "e:f", "g:h")
+	check("paged in", "/")
+	m.enterGroupView()
+	for _, k := range []string{"s", "s", "z"} {
+		m, _, _ = m.handleGroupKey(tea.KeyPressMsg{Text: k, Code: rune(k[0])})
+	}
+	check("cycled with s", "|")
+	result, _ := m.handleConnectedMsg(types.ConnectedMsg{})
+	if result.(Model).colorSep != "" {
+		t.Errorf("connect kept the pinned separator")
 	}
 }

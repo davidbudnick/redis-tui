@@ -91,6 +91,7 @@ func (m Model) handleConnectedMsg(msg types.ConnectedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.ConnectionError = ""
 	m.Keys = nil
+	m.colorSep = ""
 	m.keysGen++
 	m.KeyCursor = 0
 	m.SelectedKeyIdx = 0

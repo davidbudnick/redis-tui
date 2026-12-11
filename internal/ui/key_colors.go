@@ -18,12 +18,22 @@ var idColor = segmentPalette[1]
 // nameColors are the palette colors left for named segments, hashed by segment text.
 var nameColors = slices.Delete(slices.Clone(segmentPalette), 1, 2)
 
-// keySep returns the grouping separator, detecting it from the keys when none is chosen yet.
+// keySep returns the grouping separator, else the one pinned from the first loaded keys, else one detected now.
 func (m Model) keySep() string {
 	if m.groupSep != "" {
 		return m.groupSep
 	}
+	if m.colorSep != "" {
+		return m.colorSep
+	}
 	return detectSeparator(m.Keys)
+}
+
+// pinKeySep fixes the coloring separator from the loaded keys the first time any arrive.
+func (m *Model) pinKeySep() {
+	if m.colorSep == "" && len(m.Keys) > 0 {
+		m.colorSep = detectSeparator(m.Keys)
+	}
 }
 
 // segmentColor returns the shared id color for id segments and a palette color hashed from the text for names.
