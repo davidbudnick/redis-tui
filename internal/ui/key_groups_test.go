@@ -225,14 +225,14 @@ func TestBuildGroupRowsView(t *testing.T) {
 	m, _ = pressGroup(t, m, keyMsg('z'))
 	m.groupOpen["lib"] = true
 	m.groupOpen["lib:s1"] = true
-	out := m.buildKeysListPanel(80)
+	out := plainText(m.buildKeysListPanel(80))
 	for _, want := range []string{"▾ lib", "2", "▾ s1", "└─ ", "protobuf", "other"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("group view missing %q:\n%s", want, out)
 		}
 	}
 	m.groupOpen["lib"] = false
-	if out := m.buildKeysListPanel(80); !strings.Contains(out, "▸ lib") {
+	if out := plainText(m.buildKeysListPanel(80)); !strings.Contains(out, "▸ lib") {
 		t.Errorf("closed group icon:\n%s", out)
 	}
 	if got := m.keysPageInfo(); got != `grouped by ":"` {
@@ -252,7 +252,7 @@ func TestGroupViewNarrowList(t *testing.T) {
 	m.Width = 80
 	m.enterGroupView()
 	m.KeyCursor = 5
-	out := m.viewKeys()
+	out := plainText(m.viewKeys())
 	if !strings.Contains(out, "▸ app") || !strings.Contains(out, "l:load more") || strings.Contains(out, "app:a") {
 		t.Errorf("narrow grouped view should draw the collapsed tree:\n%s", out)
 	}

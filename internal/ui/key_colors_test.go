@@ -3,8 +3,10 @@ package ui
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/davidbudnick/redis-tui/internal/types"
@@ -36,346 +38,289 @@ func redisKeys(names ...string) []types.RedisKey {
 	return out
 }
 
-// paletteCode is the SGR fragment lipgloss writes for palette slot i.
-func paletteCode(i int) string {
-	return "38;5;" + idPalette[i] + "m"
+// colorCode is the SGR fragment lipgloss writes for 256-color code c.
+func colorCode(c string) string {
+	return "38;5;" + c + "m"
 }
 
 // hasRainbow reports whether s carries any palette color.
 func hasRainbow(s string) bool {
-	for i := range idPalette {
-		if strings.Contains(s, paletteCode(i)) {
+	for _, c := range segmentPalette {
+		if strings.Contains(s, colorCode(c)) {
 			return true
 		}
 	}
 	return false
 }
 
-// painted renders text in base colored by palette slot.
-func painted(base lipgloss.Style, slot int, text string) string {
-	return base.Foreground(lipgloss.Color(idPalette[slot])).Render(text)
+// seg renders text in base colored by the 256-color code c.
+func seg(base lipgloss.Style, c, text string) string {
+	return base.Foreground(lipgloss.Color(c)).Render(text)
 }
 
-// mixedKeys are two user groups sharing one id folder, one order group, and a folder with no folded keys.
-func mixedKeys() []string {
-	out := append(idKeys("user", "profile", 1, minIDSiblings), idKeys("user", "settings", 1, minIDSiblings)...)
-	out = append(out, idKeys("order", "items", 500, minIDSiblings)...)
-	return append(out, "misc:a:x", "misc:b:y", "config")
+// colon is a plain rendered separator.
+var colon = normalStyle.Render(":")
+
+// shopKeys are ten order keys with folded ids followed by keys without ids.
+func shopKeys() []string {
+	return append(idKeys("order", "items", 1001, minIDSiblings), "stats:daily", "stats:weekly", "config:app")
 }
 
-func TestBuildKeyColors(t *testing.T) {
-	var wrap []string
-	for _, p := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} {
-		wrap = append(wrap, idKeys(p, "v", 100, minIDSiblings)...)
-	}
-	var shared []string
-	for g := 0; g < 9; g++ {
-		shared = append(shared, idKeys("p", fmt.Sprintf("s%d", g), 1, minIDSiblings)...)
-	}
+func TestSegmentColor(t *testing.T) {
 	tests := []struct {
-		name    string
-		keys    []string
-		sep     string
-		slots   map[int]int
-		folders map[string]int
+		seg  string
+		want string
 	}{
-		{
-			name:    "groups share colors and folders take their one group",
-			keys:    mixedKeys(),
-			sep:     ":",
-			slots:   map[int]int{0: 1, 9: 1, 10: 2, 20: 0, 29: 0, 30: -1, 32: -1},
-			folders: map[string]int{"user": -1, "user:<id>": -1, "user:<id>:profile": 1, "user:<id>:settings": 2, "order": 0, "order:<id>": 0, "order:<id>:items": 0, "misc": absentSlot, "config": absentSlot},
-		},
-		{
-			name:    "palette wraps when groups outnumber it",
-			keys:    wrap,
-			sep:     ":",
-			slots:   map[int]int{0: 0, 70: 7, 80: 0},
-			folders: map[string]int{"a": 0, "h": 7, "i": 0, "i:<id>:v": 0},
-		},
-		{
-			name:    "folder mixing groups that wrap to one slot stays plain",
-			keys:    shared,
-			sep:     ":",
-			slots:   map[int]int{0: 0, 80: 0},
-			folders: map[string]int{"p": -1, "p:<id>": -1, "p:<id>:s0": 0, "p:<id>:s8": 0},
-		},
-		{
-			name:    "multi-byte separator",
-			keys:    strings.Split(strings.ReplaceAll(strings.Join(idKeys("a", "c", 1, minIDSiblings), ","), ":", "::"), ","),
-			sep:     "::",
-			slots:   map[int]int{0: 0},
-			folders: map[string]int{"a": 0, "a::<id>": 0, "a::<id>::c": 0},
-		},
+		{"order", "203"},
+		{"items", "113"},
+		{"stats", "113"},
+		{"daily", "220"},
+		{"config", "203"},
+		{"app", "220"},
+		{"1001", "208"},
+		{"1002", "208"},
+		{"1003", "208"},
+		{"{u1}", "208"},
+		{"{550e8400-e29b-41d4-a716-446655440000}", "208"},
+		{"550e8400-e29b-41d4-a716-446655440000", "208"},
+		{"deadbeef01", "208"},
+		{"<id>", segmentColor("<id>")},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			slots, folders := buildKeyColors(redisKeys(tt.keys...), tt.sep)
-			for i, want := range tt.slots {
-				if slots[i] != want {
-					t.Errorf("slot[%d] = %d, want %d", i, slots[i], want)
-				}
-			}
-			for p, want := range tt.folders {
-				got, ok := folders[p]
-				if !ok {
-					got = absentSlot
-				}
-				if got != want {
-					t.Errorf("folder %q = %d, want %d", p, got, want)
-				}
+		t.Run(tt.seg, func(t *testing.T) {
+			if got := segmentColor(tt.seg); got != tt.want {
+				t.Errorf("segmentColor(%q) = %s, want %s", tt.seg, got, tt.want)
 			}
 		})
 	}
+	for _, name := range []string{"2024-01-15", "abc123", "10.0.0.1", "v1", "user", "<id>"} {
+		t.Run("name "+name, func(t *testing.T) {
+			if got := segmentColor(name); got == idColor || !slices.Contains(nameColors, got) {
+				t.Errorf("segmentColor(%q) = %s, want a name color", name, got)
+			}
+		})
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 500; i++ {
+		c := segmentColor(fmt.Sprintf("seg%d", i))
+		if c == idColor {
+			t.Fatalf("named segment took the id color")
+		}
+		seen[c] = true
+	}
+	if want := []string{"203", "220", "113", "44", "75", "141", "207"}; !slices.Equal(nameColors, want) || len(seen) != len(want) || idColor != "208" {
+		t.Errorf("nameColors = %v, seen %d, idColor %s", nameColors, len(seen), idColor)
+	}
 }
 
-// absentSlot marks a folder path that must not be in the folder map.
-const absentSlot = -99
-
-func TestFlatKeyCell(t *testing.T) {
-	key := "user:12345:profile"
-	long := escapeControl("user:12345:" + strings.Repeat("é", 40))[:27] + "..."
+func TestPaintKey(t *testing.T) {
 	tests := []struct {
 		name     string
-		text     string
-		slot     int
-		width    int
+		full     string
+		cut      string
+		color    string
+		base     lipgloss.Style
 		selected bool
-		ok       bool
-		pad      int
+		want     string
 	}{
-		{name: "no ids", text: "config", slot: -1, width: 20},
-		{name: "whole name colored", text: key, slot: 3, width: 24, ok: true, pad: 6},
-		{name: "selected", text: key, slot: 3, width: 24, selected: true, ok: true, pad: 6},
-		{name: "truncated by bytes", text: long, slot: 2, width: 30, ok: true, pad: 30 - len([]rune(long))},
-		{name: "escaped control", text: escapeControl("a\tb:12345:c"), slot: 1, width: 20, ok: true, pad: 8},
-		{name: "no room to pad", text: key, slot: 5, width: 10, ok: true},
+		{"every segment", "order:1001:items", "order:1001:items", "", normalStyle, false, seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1001") + colon + seg(normalStyle, "113", "items")},
+		{"no ids", "stats:daily", "stats:daily", "", normalStyle, false, seg(normalStyle, "113", "stats") + colon + seg(normalStyle, "220", "daily")},
+		{"cut id fragment", "order:1001:items", "order:10", "", normalStyle, false, seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "10")},
+		{"cut name fragment keeps full color", "order:1001:items", "order:1001:it", "", normalStyle, false, seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1001") + colon + seg(normalStyle, "113", "it")},
+		{"cut at separator", "stats:daily", "stats:", "", normalStyle, false, seg(normalStyle, "113", "stats") + colon + seg(normalStyle, "220", "")},
+		{"folder base", "order", "order", "", keyStyle, false, seg(keyStyle, "203", "order")},
+		{"last segment id", "user:1001", "user:1001", "", normalStyle, false, seg(normalStyle, segmentColor("user"), "user") + colon + seg(normalStyle, "208", "1001")},
+		{"fixed color", "<id>:items", "<id>:items", idColor, keyStyle, false, seg(keyStyle, "208", "<id>") + colon + seg(keyStyle, "208", "items")},
+		{"selected underlined", "order:1001:items", "order:1001:items", "", normalStyle, true, selectedStyle.Underline(true).Render("order:1001:items")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := flatKeyCell(tt.text, tt.slot, tt.width, tt.selected)
-			if ok != tt.ok {
-				t.Fatalf("ok = %v, want %v", ok, tt.ok)
+			got := paintKey(tt.base, tt.full, tt.cut, ":", tt.color, tt.selected)
+			if got != tt.want {
+				t.Errorf("paintKey = %q, want %q", got, tt.want)
 			}
-			if !ok {
-				return
+			if plainText(got) != tt.cut {
+				t.Errorf("plain text %q, want %q", plainText(got), tt.cut)
 			}
-			pad := strings.Repeat(" ", tt.pad)
-			want := painted(normalStyle, tt.slot, tt.text) + pad
-			if tt.selected {
-				want = selectedStyle.Underline(true).Render(tt.text) + selectedStyle.Render(pad)
-			}
-			if got != want {
-				t.Errorf("cell = %q, want %q", got, want)
-			}
-			if tt.selected && hasRainbow(got) {
-				t.Errorf("selected cell carries a rainbow color: %q", got)
+			if tt.selected && (hasRainbow(got) || !strings.Contains(got, "4")) {
+				t.Errorf("selected key should be underlined without rainbow: %q", got)
 			}
 		})
 	}
 }
 
 func TestKeyListRowsColored(t *testing.T) {
-	long := strings.Repeat("x", 45)
-	names := append(append(idKeys("user", "profile", 1, minIDSiblings), idKeys("order", "items", 500, minIDSiblings)...), "config")
-	names = append(names, idKeys(long, "v", 1, minIDSiblings)...)
+	long := "audit:" + strings.Repeat("x", 80)
+	names := append(shopKeys(), long)
 	tests := []struct {
 		name   string
 		render func(m Model) string
 		width  int
-		old    func(name string, selected bool) string
 	}{
-		{
-			name:   "width aware",
-			render: func(m Model) string { return m.buildKeysListPanel(100) },
-			width:  76,
-			old: func(name string, selected bool) string {
-				if selected {
-					return selectedStyle.Render("▶ ") + selectedStyle.Render(fmt.Sprintf("%-76s", name))
-				}
-				return "  " + normalStyle.Render(fmt.Sprintf("%-76s", name))
-			},
-		},
-		{
-			name:   "narrow",
-			render: func(m Model) string { return m.viewKeysListOnly() },
-			width:  40,
-			old: func(name string, selected bool) string {
-				if selected {
-					return selectedStyle.Render("▶ " + fmt.Sprintf("%-40s %-12s %-15s", name, types.KeyTypeHash, "∞"))
-				}
-				return normalStyle.Render("  ") + fmt.Sprintf("%-40s ", name)
-			},
-		},
+		{"width aware", func(m Model) string { return m.buildKeysListPanel(100) }, 76},
+		{"narrow", func(m Model) string { return m.viewKeysListOnly() }, 40},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := groupModel(t, names...)
 			m.Height = 80
-			slots, _ := m.keyColors()
-			if slots[0] == slots[minIDSiblings] {
-				t.Fatalf("neighbouring groups share slot %d", slots[0])
+			m.SelectedKeyIdx = 11
+			out := tt.render(m)
+			pad := func(n int) string { return strings.Repeat(" ", tt.width-n) }
+			xs := strings.Repeat("x", tt.width-9)
+			wants := []string{
+				seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1001") + colon + seg(normalStyle, "113", "items") + normalStyle.Render("") + pad(16),
+				seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1010") + colon + seg(normalStyle, "113", "items"),
+				seg(normalStyle, "113", "stats") + colon + seg(normalStyle, "220", "daily"),
+				seg(normalStyle, "203", "config") + colon + seg(normalStyle, "220", "app"),
+				seg(normalStyle, segmentColor("audit"), "audit") + colon + seg(normalStyle, segmentColor(strings.Repeat("x", 80)), xs) + normalStyle.Render("..."),
+				selectedStyle.Render("▶ ") + selectedStyle.Underline(true).Render("stats:weekly") + selectedStyle.Render(pad(12)),
 			}
-			for _, sel := range []int{20, 0} {
-				m.SelectedKeyIdx = sel
-				out := tt.render(m)
-				for i, k := range m.Keys {
-					text := escapeControl(k.Key)
-					if len(text) > tt.width {
-						text = text[:tt.width-3] + "..."
-					}
-					want := painted(normalStyle, max(slots[i], 0), text)
-					switch {
-					case slots[i] < 0:
-						want = tt.old(text, i == sel)
-					case i == sel:
-						want = selectedStyle.Underline(true).Render(text)
-					}
-					if !strings.Contains(out, want) {
-						t.Errorf("sel %d: key %q rendered wrong, want %q in:\n%s", sel, k.Key, want, out)
-					}
+			for _, want := range wants {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in:\n%s", want, out)
 				}
-				for _, line := range strings.Split(out, "\n") {
-					if strings.Contains(line, "▶") && hasRainbow(line) {
-						t.Errorf("selected row carries a rainbow color: %q", line)
-					}
+			}
+			col := -1
+			for _, line := range strings.Split(out, "\n") {
+				plain := plainText(line)
+				if !strings.Contains(plain, " hash") {
+					continue
 				}
+				if c := utf8.RuneCountInString(plain[:strings.Index(plain, " hash")]); col < 0 {
+					col = c
+				} else if c != col {
+					t.Errorf("type column at %d, want %d: %q", c, col, plain)
+				}
+				if strings.Contains(line, "▶") && hasRainbow(line) {
+					t.Errorf("selected row carries a rainbow color: %q", line)
+				}
+				if strings.Contains(line, "▶") != strings.Contains(line, "4;") && !strings.Contains(line, ";4m") {
+					t.Errorf("only the selected key should be underlined: %q", line)
+				}
+			}
+			if col < 0 || strings.Count(out, colorCode("208")) != minIDSiblings {
+				t.Errorf("want %d id colors and aligned columns, got %d", minIDSiblings, strings.Count(out, colorCode("208")))
+			}
+			if typeCell := getTypeStyle(types.KeyTypeHash).Render(fmt.Sprintf("%-12s", types.KeyTypeHash)); !strings.Contains(out, typeCell) {
+				t.Errorf("type column restyled")
+			}
+		})
+	}
+}
+
+func TestKeyIDsColoredWithoutFolding(t *testing.T) {
+	uuid := "550e8400-e29b-41d4-a716-446655440000"
+	user := func(id string) string {
+		return seg(normalStyle, segmentColor("user"), "user") + colon + seg(normalStyle, "208", id)
+	}
+	order := func(id string) string {
+		return seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", id) + colon + seg(normalStyle, "113", "items")
+	}
+	tests := []struct {
+		name     string
+		keys     []string
+		filtered []string
+		ids      int
+		want     []string
+	}{
+		{"short id set", []string{"user:1001", "user:1002", "user:1003"}, nil, 3, []string{user("1001"), user("1002"), user("1003")}},
+		{"bare uuid last", []string{"library:v1:catalog:" + uuid}, nil, 1, []string{colon + seg(normalStyle, "208", uuid)}},
+		{"braced uuid", []string{"cart:{" + uuid + "}:v"}, nil, 1, []string{colon + seg(normalStyle, "208", "{"+uuid+"}") + colon}},
+		{"not ids", []string{"log:2024-01-15", "tok:abc123", "host:10.0.0.1"}, nil, 0, []string{seg(normalStyle, segmentColor("2024-01-15"), "2024-01-15")}},
+		{"filter below siblings", shopKeys(), []string{"stats:daily", "order:1001:items", "config:app", "order:1002:items"}, 2, []string{order("1001"), order("1002"), seg(normalStyle, "113", "stats") + colon + seg(normalStyle, "220", "daily")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := groupModel(t, append(tt.keys, "zz")...)
+			m.Height = 80
+			m.SelectedKeyIdx = len(tt.keys)
+			before := m.buildKeysListPanel(120)
+			if tt.filtered != nil {
+				m.Keys = redisKeys(append(tt.filtered, "zz")...)
+				m.SelectedKeyIdx = len(tt.filtered)
+			}
+			out := m.buildKeysListPanel(120)
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in:\n%s", want, out)
+				}
+				if tt.filtered != nil && !strings.Contains(before, want) {
+					t.Errorf("%q not shared before filtering", want)
+				}
+			}
+			if got := strings.Count(out, colorCode("208")); got != tt.ids {
+				t.Errorf("id colors = %d, want %d", got, tt.ids)
 			}
 		})
 	}
 }
 
 func TestGroupRowsColored(t *testing.T) {
-	var lead []string
-	for i := 1; i <= minIDSiblings; i++ {
-		lead = append(lead, fmt.Sprintf("q:%d:s%d", i, i))
+	m := groupModel(t, shopKeys()...)
+	m.Height = 80
+	flat := m.buildKeysListPanel(200)
+	m.enterGroupView()
+	for _, p := range []string{"order", "order:<id>", "order:<id>:items", "stats"} {
+		m.groupOpen[p] = true
 	}
+	rows := m.groupRows()
+	find := func(name string) int {
+		for i, r := range rows {
+			if r.name == name {
+				return i
+			}
+		}
+		t.Fatalf("no row %q in %s", name, rowNames(rows))
+		return -1
+	}
+	sel := selectedStyle.Underline(true)
+	ttl := "  " + dimStyle.Render("∞")
+	typ := "  " + getTypeStyle(types.KeyTypeHash).Render(fmt.Sprintf("%-12s", types.KeyTypeHash))
 	tests := []struct {
 		name     string
-		keys     []string
-		open     []string
+		row      string
 		keyWidth int
-		folders  map[string]int
+		selected bool
+		want     string
 	}{
-		{
-			name:     "single and mixed group folders",
-			keys:     mixedKeys(),
-			open:     []string{"user", "user:<id>", "user:<id>:profile", "user:<id>:settings", "order", "order:<id>", "order:<id>:items", "misc"},
-			keyWidth: 60,
-			folders:  map[string]int{"user": -1, "user:<id>": -1, "user:<id>:profile": 1, "user:<id>:settings": 2, "order": 0, "order:<id>": 0, "order:<id>:items": 0, "misc": -1},
-		},
-		{
-			name:     "collapsed leads and truncation",
-			keys:     lead,
-			open:     []string{"q", "q:<id>"},
-			keyWidth: 14,
-			folders:  map[string]int{"q": -1, "q:<id>": -1},
-		},
+		{"folder", "order", 40, false, "  " + dimStyle.Render("") + seg(keyStyle, "203", "▾ ") + seg(keyStyle, "203", "order") + normalStyle.Render("") + dimStyle.Render("  10") + strings.Repeat(" ", 29)},
+		{"id placeholder", "<id>", 40, false, "  " + dimStyle.Render("└─ ") + seg(keyStyle, "208", "▾ ") + seg(keyStyle, "208", "<id>") + normalStyle.Render("") + dimStyle.Render("  10 × items")},
+		{"nested folder", "items", 40, false, "  " + dimStyle.Render("   └─ ") + seg(keyStyle, "113", "▾ ") + seg(keyStyle, "113", "items") + normalStyle.Render("") + dimStyle.Render("  10")},
+		{"folded leaf", "order:1001:items", 40, false, "  " + dimStyle.Render("      ├─ ") + seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1001") + colon + seg(normalStyle, "113", "items") + normalStyle.Render("") + dimStyle.Render("") + strings.Repeat(" ", 15) + typ + ttl},
+		{"plain leaf", "daily", 40, false, "  " + dimStyle.Render("├─ ") + seg(normalStyle, "220", "daily")},
+		{"collapsed chain", "config:app", 40, false, "  " + dimStyle.Render("") + seg(normalStyle, "203", "config") + colon + seg(normalStyle, "220", "app")},
+		{"truncated leaf", "order:1001:items", 18, false, "  " + dimStyle.Render("      ├─ ") + seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "10") + normalStyle.Render("…") + dimStyle.Render("") + typ},
+		{"truncated folder", "<id>", 8, false, "  " + dimStyle.Render("└─ ") + seg(keyStyle, "208", "▾ ") + seg(keyStyle, "208", "<") + normalStyle.Render("…") + dimStyle.Render("  10 × items")},
+		{"selected folder", "order", 40, true, selectedStyle.Render("▶ ▾ ") + sel.Render("order") + selectedStyle.Render("  10"+strings.Repeat(" ", 29))},
+		{"selected leaf", "order:1001:items", 18, true, selectedStyle.Render("▶       ├─ ") + sel.Render("order:10") + selectedStyle.Render("…") + typ + ttl},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := groupModel(t, tt.keys...)
-			m.Height = 80
-			m.SelectedKeyIdx = len(m.Keys) - 1
-			flat := m.buildKeysListPanel(200)
-			m.enterGroupView()
-			for _, p := range tt.open {
-				m.groupOpen[p] = true
+			i := find(tt.row)
+			m.groupIdx = (i + 1) % len(rows)
+			if tt.selected {
+				m.groupIdx = i
 			}
-			rows := m.groupRows()
-			slots, _ := m.keyColors()
-			for sel := range rows {
-				m.groupIdx = sel
-				lines := strings.Split(m.buildGroupRows(tt.keyWidth, 12, 100), "\n")
-				for i, r := range rows {
-					line := lines[i]
-					label, tail, base, slot := escapeControl(r.name), "", normalStyle, -1
-					if r.group {
-						icon := "▸ "
-						if r.open {
-							icon = "▾ "
-						}
-						label, base = icon+label, keyStyle
-						tail = fmt.Sprintf("  %d", r.count)
-						if r.ids > 0 {
-							tail = fmt.Sprintf("  %d × %s", r.ids, r.kinds)
-							if r.kinds == "" {
-								tail = fmt.Sprintf("  %d ids", r.ids)
-							}
-						}
-						want, ok := tt.folders[r.path]
-						if !ok {
-							t.Fatalf("no expectation for folder %q", r.path)
-						}
-						slot = want
-					} else {
-						slot = slots[r.keyIdx]
-						if slot >= 0 && r.keyIdx != len(m.Keys)-1 && !strings.Contains(flat, painted(normalStyle, slot, escapeControl(m.Keys[r.keyIdx].Key))) {
-							t.Errorf("flat list does not use leaf color %d for %q", slot, m.Keys[r.keyIdx].Key)
-						}
-					}
-					label = truncateRunes(label, max(tt.keyWidth-len([]rune(r.guide))-len([]rune(tail)), 4))
-					pad := strings.Repeat(" ", max(tt.keyWidth-len([]rune(r.guide+label+tail)), 0))
-					var want string
-					switch {
-					case i == sel && slot >= 0:
-						want = selectedStyle.Render("▶ "+r.guide) + selectedStyle.Underline(true).Render(label) + selectedStyle.Render(tail+pad)
-					case i == sel:
-						want = selectedStyle.Render("▶ " + r.guide + label + tail + pad)
-					case slot >= 0:
-						want = "  " + dimStyle.Render(r.guide) + painted(base, slot, label) + dimStyle.Render(tail) + pad
-					default:
-						want = "  " + dimStyle.Render(r.guide) + base.Render(label) + dimStyle.Render(tail) + pad
-					}
-					if !strings.HasPrefix(line, want) {
-						t.Errorf("sel %d row %q:\n got %q\nwant %q", sel, r.path, line, want)
-					}
-					if i == sel && hasRainbow(line) {
-						t.Errorf("selected row carries a rainbow color: %q", line)
-					}
-					if slot < 0 && hasRainbow(line) {
-						t.Errorf("uncolored row %q carries a rainbow color: %q", r.path, line)
-					}
-				}
+			line := strings.Split(m.buildGroupRows(tt.keyWidth, 12, 100), "\n")[i]
+			if !strings.HasPrefix(line, tt.want) {
+				t.Errorf("row %q:\n got %q\nwant %q", tt.row, line, tt.want)
 			}
-			if tt.keyWidth == 14 && !strings.Contains(plainText(m.buildGroupRows(tt.keyWidth, 12, 100)), "…") {
-				t.Errorf("expected truncated leaves")
+			if tt.selected && (hasRainbow(line) || !strings.Contains(line, "4")) {
+				t.Errorf("selected row should be underlined without rainbow: %q", line)
 			}
 		})
 	}
-}
-
-func TestKeyColorsCache(t *testing.T) {
-	m := groupModel(t, idKeys("user", "profile", 1, minIDSiblings)...)
-	slots, folders := m.keyColors()
-	again, againFolders := m.keyColors()
-	if &slots[0] != &again[0] || fmt.Sprintf("%p", folders) != fmt.Sprintf("%p", againFolders) {
-		t.Errorf("keyColors rebuilt for unchanged keys")
+	tree := m.buildGroupRows(40, 12, 100)
+	for _, want := range []string{
+		seg(normalStyle, "203", "order") + colon + seg(normalStyle, "208", "1002") + colon + seg(normalStyle, "113", "items"),
+		seg(normalStyle, "113", "stats") + colon + seg(normalStyle, "75", "weekly"),
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("flat list missing %q", want)
+		}
 	}
-	m.groupSep = "/"
-	if s, f := m.keyColors(); &s[0] == &slots[0] || s[0] != -1 || len(f) != 0 {
-		t.Errorf("separator change should rebuild without ids, slots=%v folders=%v", s, f)
-	}
-	m.groupSep = ""
-	m.idMemo.reset()
-	if m.idMemo.slots != nil || m.idMemo.folders != nil {
-		t.Errorf("reset kept slots")
-	}
-	slots, _ = m.keyColors()
-	m.Keys = append([]types.RedisKey(nil), m.Keys...)
-	if s, _ := m.keyColors(); &s[0] == &slots[0] {
-		t.Errorf("new key slice should rebuild")
-	}
-	m.Keys[0].Key = "renamed"
-	m.SortBy = "name"
-	m.sortKeys()
-	if m.idMemo.slots != nil {
-		t.Errorf("sorting should reset the color cache")
-	}
-	var nilCache *keyColorCache
-	nilCache.reset()
-	m.idMemo = nil
-	if s, _ := m.keyColors(); len(s) != len(m.Keys) {
-		t.Errorf("uncached keyColors slots = %v", s)
+	if !strings.Contains(tree, seg(keyStyle, "113", "stats")) || !strings.Contains(tree, seg(normalStyle, "75", "weekly")) {
+		t.Errorf("tree does not share segment colors with the flat list:\n%s", tree)
 	}
 }
