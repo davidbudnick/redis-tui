@@ -408,7 +408,7 @@ func (m Model) moveGroup(rows []groupRow, i int) (Model, tea.Cmd, bool) {
 func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 	var b strings.Builder
 	rows := m.groupRows()
-	spans, slots := m.keyColors()
+	slots, folders := m.keyColors()
 	sel, start, end := windowRange(m.groupIdx, len(rows), visible)
 	for i := start; i < end; i++ {
 		r := rows[i]
@@ -428,21 +428,24 @@ func (m Model) buildGroupRows(keyWidth, typeWidth, visible int) string {
 		}
 		width := max(keyWidth-utf8.RuneCountInString(r.guide)-utf8.RuneCountInString(tail), 4)
 		label = truncateRunes(label, width)
-		styled, plain, ok := groupLeafLabel(r, m.Keys, spans, slots, width, i == sel)
-		if ok {
-			label = plain
+		slot := -1
+		if !r.group {
+			slot = slots[r.keyIdx]
+		} else if s, ok := folders[r.path]; ok {
+			slot = s
 		}
 		pad := strings.Repeat(" ", max(keyWidth-utf8.RuneCountInString(r.guide+label+tail), 0))
-		if i == sel && ok {
-			b.WriteString(selectedStyle.Render("▶ "+r.guide) + styled + selectedStyle.Render(pad))
-		} else if ok {
-			b.WriteString("  " + dimStyle.Render(r.guide) + styled + pad)
+		nameStyle := normalStyle
+		if r.group {
+			nameStyle = keyStyle
+		}
+		if i == sel && slot >= 0 {
+			b.WriteString(selectedStyle.Render("▶ "+r.guide) + keyColorStyle(nameStyle, slot, true).Render(label) + selectedStyle.Render(tail+pad))
 		} else if i == sel {
 			b.WriteString(selectedStyle.Render("▶ " + r.guide + label + tail + pad))
 		} else {
-			nameStyle := normalStyle
-			if r.group {
-				nameStyle = keyStyle
+			if slot >= 0 {
+				nameStyle = keyColorStyle(nameStyle, slot, false)
 			}
 			b.WriteString("  " + dimStyle.Render(r.guide) + nameStyle.Render(label) + dimStyle.Render(tail) + pad)
 		}
