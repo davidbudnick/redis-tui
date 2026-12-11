@@ -243,15 +243,25 @@ func formatValue(s string, gunzip func([]byte) (decode.Result, bool)) string {
 	return s
 }
 
+// indentJSONText expands and indents s when it holds a JSON object or array, and returns s unchanged otherwise.
+func indentJSONText(s string) string {
+	body := strings.TrimSpace(s)
+	if len(body) == 0 || (body[0] != '{' && body[0] != '[') {
+		return s
+	}
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, expandNestedJSON([]byte(body)), "", "  ") != nil {
+		return s
+	}
+	return pretty.String()
+}
+
 // expandNestedJSON inlines string values that hold a JSON object or array, keeping key order.
 func expandNestedJSON(raw []byte) []byte {
-	if !bytes.Contains(raw, []byte(`"{`)) && !bytes.Contains(raw, []byte(`"[`)) {
-		return raw
-	}
-	var out bytes.Buffer
+	var out *bytes.Buffer
+	last := 0
 	for i := 0; i < len(raw); i++ {
 		if raw[i] != '"' {
-			out.WriteByte(raw[i])
 			continue
 		}
 		end := i + 1
@@ -262,20 +272,42 @@ func expandNestedJSON(raw []byte) []byte {
 			end++
 		}
 		if end >= len(raw) {
-			out.Write(raw[i:])
 			break
 		}
-		tok := raw[i : end+1]
-		rest := bytes.TrimLeft(raw[end+1:], " \t\r\n")
-		var s string
-		if (tok[1] == '{' || tok[1] == '[') && (len(rest) == 0 || rest[0] != ':') && json.Unmarshal(tok, &s) == nil && json.Valid([]byte(s)) {
-			out.Write(expandNestedJSON([]byte(s)))
-		} else {
-			out.Write(tok)
+		if nested, ok := nestedJSON(raw[i:end+1], raw[end+1:]); ok {
+			if out == nil {
+				out = &bytes.Buffer{}
+			}
+			out.Write(raw[last:i])
+			out.Write(expandNestedJSON(nested))
+			last = end + 1
 		}
 		i = end
 	}
+	if out == nil {
+		return raw
+	}
+	out.Write(raw[last:])
 	return out.Bytes()
+}
+
+// nestedJSON decodes a string value token and returns its trimmed body when it holds a JSON object or array.
+func nestedJSON(tok, rest []byte) ([]byte, bool) {
+	if bytes.IndexAny(tok, "{[") < 0 && !bytes.Contains(tok, []byte(`\u`)) {
+		return nil, false
+	}
+	if rest = bytes.TrimLeft(rest, " \t\r\n"); len(rest) > 0 && rest[0] == ':' {
+		return nil, false
+	}
+	var s string
+	if json.Unmarshal(tok, &s) != nil {
+		return nil, false
+	}
+	body := []byte(strings.TrimSpace(s))
+	if len(body) == 0 || (body[0] != '{' && body[0] != '[') || !json.Valid(body) {
+		return nil, false
+	}
+	return body, true
 }
 
 // jq-style JSON highlight styles, allocated once instead of per call.

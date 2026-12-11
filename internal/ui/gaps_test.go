@@ -178,6 +178,13 @@ func TestViewKeyDetail_StreamWithFields(t *testing.T) {
 	if !strings.Contains(got, "\"x\"") || strings.Contains(got, `\"x\"`) {
 		t.Errorf("stream field JSON not expanded: %q", got)
 	}
+
+	got = buildDetailValueContent(types.RedisValue{Type: types.KeyTypeStream, StreamValue: []types.StreamEntry{
+		{ID: "3-0", Fields: map[string]any{"evil\n◆ fake: row\x1b[2J": "v"}},
+	}})
+	if strings.Contains(got, "\x1b") || strings.Contains(got, "\n◆ fake") || !strings.Contains(got, `◆ evil\n◆ fake: row\x1b[2J: v`) {
+		t.Errorf("stream field name not escaped: %q", got)
+	}
 }
 
 // ---- viewRecentKeys multiple entries (hits non-selected branch) ----

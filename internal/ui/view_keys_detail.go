@@ -229,7 +229,7 @@ func detailEntries(value types.RedisValue) (int, func(*strings.Builder, int)) {
 			entry := value.StreamValue[i]
 			fmt.Fprintf(vc, "%s:\n", entry.ID)
 			for _, k := range slices.Sorted(maps.Keys(entry.Fields)) {
-				writeHashField(vc, k, formatPossibleJSON(fmt.Sprint(entry.Fields[k])))
+				writeHashField(vc, escapeControl(k), formatPossibleJSON(fmt.Sprint(entry.Fields[k])))
 			}
 		}
 	case value.Type == types.KeyTypeGeo && len(value.GeoValue) > 0:
@@ -362,8 +362,11 @@ func splitRootValues(body string) ([]string, string) {
 	return strings.Split(head, "\n"), rest
 }
 
-// protobufBody returns the decoded text or a placeholder when decoding failed.
+// protobufBody returns the decoded text, with JSON text expanded, or a placeholder when decoding failed.
 func protobufBody(v types.RedisValue) string {
+	if v.DecodedValue != "" && strings.HasSuffix(v.DecodedFormat, "+text") {
+		return indentJSONText(v.DecodedValue)
+	}
 	if v.DecodedValue != "" {
 		return v.DecodedValue
 	}
