@@ -45,6 +45,10 @@ Binary values are decoded instead of printed as garbage. gzip and **zstd** paylo
 
 ![gzip hash preview](docs/gzip.png)
 
+JSON stored as a string inside JSON (`"payload":"{\"id\":1}"`) is expanded in place, at any depth, in strings, RedisJSON, hash fields, list, set and sorted-set members, stream fields, and decompressed gzip/zstd bodies. Stream fields decode like hash fields.
+
+![Nested JSON in a gzip hash field](docs/nested-json.png)
+
 ![Protobuf s2 preview](docs/protobuf.png)
 
 ### Key Detail
@@ -79,7 +83,7 @@ Press `?` and type to filter every keybinding by key, description, or section.
 - **Bounded previews** — the preview panel fetches at most 100 items / 64 KB per key (marked "(preview — N total)" when truncated), so browsing huge keys never blocks the Redis server
 - **All data types** — strings, lists, sets, sorted sets, hashes, streams, JSON (RedisJSON), HyperLogLog, bitmaps, geospatial, and protobuf
 - **Protobuf decoding** — binary string values that are raw protobuf or **s2-compressed** protobuf (`github.com/klauspost/compress/s2`) are detected and pretty-printed schema-less (field numbers, nested messages, strings) in the detail and preview panels
-- **gzip, zstd and Kryo decoding** — gzip and zstd values (strings and hash fields) are decompressed and shown as text, protobuf, or the strings of a Java/Kryo object graph grouped under their class names; binary bytes anywhere in key names or values are escaped, never written raw to the terminal
+- **gzip, zstd and Kryo decoding** — gzip and zstd values (strings, hash and stream fields, list, set and sorted-set members) are decompressed and shown as text, protobuf, or the strings of a Java/Kryo object graph grouped under their class names; binary bytes anywhere in key names or values are escaped, never written raw to the terminal
 - **Inline value editor** for editing string and JSON values
 - **Grouped key view** — `z` folds keys into a collapsible prefix tree with counts; the delimiter is auto-detected and `s` cycles `:` `/` `|` `#` `.` `-` `_`; repeated IDs fold into a single `{id}` row and opening a group loads all of its keys
 - **Searchable command list** — `?` opens every keybinding with type-to-filter search
@@ -87,7 +91,7 @@ Press `?` and type to filter every keybinding by key, description, or section.
 - **Favorites and recent keys** for quick access
 - **Key templates** for creating keys from predefined structures
 - **Value history** — view and restore previous values
-- **JSON syntax highlighting**
+- **JSON syntax highlighting**, with JSON-in-a-string values expanded inline
 
 ### Connections and Security
 
