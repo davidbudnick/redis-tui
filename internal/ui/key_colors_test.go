@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -362,5 +363,33 @@ func TestKeySepStableAcrossFilterAndPaging(t *testing.T) {
 	result, _ := m.handleConnectedMsg(types.ConnectedMsg{})
 	if result.(Model).colorSep != "" {
 		t.Errorf("connect kept the pinned separator")
+	}
+}
+
+// TestKeySepRedetectedAfterDBSwitch checks a successful database switch lets the next load pick its own separator.
+func TestKeySepRedetectedAfterDBSwitch(t *testing.T) {
+	m, _, _ := newTestModel(t)
+	load := func(names ...string) {
+		t.Helper()
+		keys := make([]types.RedisKey, 0, len(names))
+		for _, n := range names {
+			keys = append(keys, types.RedisKey{Key: n})
+		}
+		result, _ := m.handleKeysLoadedMsg(types.KeysLoadedMsg{Keys: keys})
+		m = result.(Model)
+	}
+	load("user:1001:name", "user:1002:name")
+	if got := m.keySep(); got != ":" {
+		t.Fatalf("colon load: keySep = %q, want %q", got, ":")
+	}
+	result, _ := m.handleDBSwitchedMsg(types.DBSwitchedMsg{Err: errors.New("boom")})
+	if got := result.(Model).colorSep; got != ":" {
+		t.Errorf("failed switch: colorSep = %q, want %q", got, ":")
+	}
+	result, _ = m.handleDBSwitchedMsg(types.DBSwitchedMsg{DB: 1})
+	m = result.(Model)
+	load("user/1001", "user/1002")
+	if got := m.keySep(); got != "/" {
+		t.Errorf("after switch: keySep = %q, want %q", got, "/")
 	}
 }
