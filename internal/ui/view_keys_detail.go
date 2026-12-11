@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -228,16 +227,10 @@ func detailEntries(value types.RedisValue) (int, func(*strings.Builder, int)) {
 	case value.Type == types.KeyTypeStream && len(value.StreamValue) > 0:
 		return len(value.StreamValue), func(vc *strings.Builder, i int) {
 			entry := value.StreamValue[i]
-			jsonBytes, err := json.MarshalIndent(entry.Fields, "", "  ")
-			if err == nil {
-				fmt.Fprintf(vc, "%s:\n%s\n", entry.ID, string(jsonBytes))
-				return
+			fmt.Fprintf(vc, "%s:\n", entry.ID)
+			for _, k := range slices.Sorted(maps.Keys(entry.Fields)) {
+				writeHashField(vc, k, formatPossibleJSON(fmt.Sprint(entry.Fields[k])))
 			}
-			fields := []string{}
-			for k, v := range entry.Fields {
-				fields = append(fields, fmt.Sprintf("%s=%v", k, v))
-			}
-			fmt.Fprintf(vc, "%s: %s\n", entry.ID, strings.Join(fields, ", "))
 		}
 	case value.Type == types.KeyTypeGeo && len(value.GeoValue) > 0:
 		return len(value.GeoValue), func(vc *strings.Builder, i int) {
@@ -317,7 +310,7 @@ func finishDetail(value types.RedisValue, raw string) string {
 
 // writeHashField appends one hash field and its formatted value to vc.
 func writeHashField(vc *strings.Builder, k, formattedValue string) {
-	if tag, body, ok := strings.Cut(formattedValue, "\n"); ok && strings.HasPrefix(tag, "(gzip") {
+	if tag, body, ok := strings.Cut(formattedValue, "\n"); ok && (strings.HasPrefix(tag, "(gzip") || strings.HasPrefix(tag, "(zstd")) {
 		fmt.Fprintf(vc, "◆ %s  %s\n  %s\n", k, tag, strings.ReplaceAll(body, "\n", "\n  "))
 	} else if strings.Contains(formattedValue, "\n") {
 		fmt.Fprintf(vc, "◆ %s:\n%s\n", k, formattedValue)

@@ -236,11 +236,46 @@ func formatValue(s string, gunzip func([]byte) (decode.Result, bool)) string {
 	// Check if it looks like JSON (starts with { or [)
 	if len(s) > 0 && (s[0] == '{' || s[0] == '[') {
 		var prettyJSON bytes.Buffer
-		if err := json.Indent(&prettyJSON, []byte(s), "", "  "); err == nil {
+		if err := json.Indent(&prettyJSON, expandNestedJSON([]byte(s)), "", "  "); err == nil {
 			return colorizeJSON(prettyJSON.String())
 		}
 	}
 	return s
+}
+
+// expandNestedJSON inlines string values that hold a JSON object or array, keeping key order.
+func expandNestedJSON(raw []byte) []byte {
+	if !bytes.Contains(raw, []byte(`"{`)) && !bytes.Contains(raw, []byte(`"[`)) {
+		return raw
+	}
+	var out bytes.Buffer
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '"' {
+			out.WriteByte(raw[i])
+			continue
+		}
+		end := i + 1
+		for end < len(raw) && raw[end] != '"' {
+			if raw[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(raw) {
+			out.Write(raw[i:])
+			break
+		}
+		tok := raw[i : end+1]
+		rest := bytes.TrimLeft(raw[end+1:], " \t\r\n")
+		var s string
+		if (tok[1] == '{' || tok[1] == '[') && (len(rest) == 0 || rest[0] != ':') && json.Unmarshal(tok, &s) == nil && json.Valid([]byte(s)) {
+			out.Write(expandNestedJSON([]byte(s)))
+		} else {
+			out.Write(tok)
+		}
+		i = end
+	}
+	return out.Bytes()
 }
 
 // jq-style JSON highlight styles, allocated once instead of per call.

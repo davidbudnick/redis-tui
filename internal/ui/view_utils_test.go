@@ -524,6 +524,25 @@ func TestFormatPossibleJSON(t *testing.T) {
 	}
 }
 
+func TestExpandNestedJSON(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"no nested", `{"a":"b"}`, `{"a":"b"}`},
+		{"object string", `{"a":"{\"x\":1}"}`, `{"a":{"x":1}}`},
+		{"array string twice nested", `["[\"{\\\"y\\\":[2]}\"]"]`, `[[{"y":[2]}]]`},
+		{"key left alone", `{"{\"k\":1}" : "[1]"}`, `{"{\"k\":1}" : [1]}`},
+		{"invalid nested kept", `{"a":"{oops"}`, `{"a":"{oops"}`},
+		{"escaped quote in plain", `{"q":"say \"hi\"","n":"[1]"}`, `{"q":"say \"hi\"","n":[1]}`},
+		{"unterminated", `{"a":"[1`, `{"a":"[1`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(expandNestedJSON([]byte(tt.in))); got != tt.want {
+				t.Errorf("expandNestedJSON(%s) = %s, want %s", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFormatPossibleJSON_NoPanic(t *testing.T) {
 	// Ensure no panic on various inputs
 	inputs := []string{
