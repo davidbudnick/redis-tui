@@ -265,6 +265,7 @@ func (m Model) handleKeyRenamedMsg(msg types.KeyRenamedMsg) (tea.Model, tea.Cmd)
 				if k.Key == msg.OldKey {
 					m.Keys[i].Key = msg.NewKey
 					m.groupMemo.reset()
+					m.idMemo.reset()
 					break
 				}
 			}

@@ -61,7 +61,7 @@ The detail view decodes the whole value, not the 64 KB preview, so multi-megabyt
 
 Press `z` to fold the key list into a prefix tree (`api` › `v1` › `auth`) with key counts per group. The delimiter is detected from your keys (`:`, `/`, `|`, `#`, `.`) and `s` cycles through it.
 
-Repeated IDs fold into one row: when ten or more UUIDs, numbers, hex or `{hash tag}` segments share a prefix and more segments follow, they collapse into `{id}` (or `<id>`) with the suffixes they share, e.g. `{id}  12 × categories·items·snapshot`. Each suffix lists its full keys. A prefix that holds a single key shows as one row instead of a folder. Opening a group while the scan is still paging loads every key under it (up to 50,000), so groups show their real contents rather than just the keys loaded so far.
+Repeated IDs fold into one row: when ten or more UUIDs, numbers, hex or `{hash tag}` segments share a prefix and more segments follow, they collapse into `{id}` (or `<id>`) with the suffixes they share, e.g. `{id}  12 × categories·items·snapshot`. Each suffix lists its full keys. In both the flat list and the tree, folded IDs are colored per keyspace group (`user:<id>:profile` gets one color, `order:<id>:items` the next), cycling through a rainbow palette. A prefix that holds a single key shows as one row instead of a folder. Opening a group while the scan is still paging loads every key under it (up to 50,000), so groups show their real contents rather than just the keys loaded so far.
 
 ![Grouped keys](docs/groups.png)
 

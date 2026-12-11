@@ -47,6 +47,7 @@ type Model struct {
 	groupSep          string
 	groupOpen         map[string]bool
 	groupMemo         *groupCache
+	idMemo            *keyColorCache
 	groupIdx          int
 	Loading           bool
 	ConfirmType       string
@@ -269,6 +270,7 @@ func NewModel() Model {
 		SortAsc:            true,
 		TreeExpanded:       make(map[string]bool),
 		detailWrap:         &wrapCache{},
+		idMemo:             &keyColorCache{},
 		TreeSeparator:      ":",
 		SelectedBulkKeys:   make(map[string]bool),
 		WatchInterval:      time.Second * 2,
