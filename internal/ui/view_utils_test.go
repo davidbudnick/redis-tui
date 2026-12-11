@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/davidbudnick/redis-tui/internal/decode"
 	"github.com/davidbudnick/redis-tui/internal/types"
 )
 
@@ -533,6 +534,12 @@ func TestExpandNestedJSON(t *testing.T) {
 		{"invalid nested kept", `{"a":"{oops"}`, `{"a":"{oops"}`},
 		{"escaped quote in plain", `{"q":"say \"hi\"","n":"[1]"}`, `{"q":"say \"hi\"","n":[1]}`},
 		{"unterminated", `{"a":"[1`, `{"a":"[1`},
+		{"leading space", `{"payload":" {\"id\":1}"}`, `{"payload":{"id":1}}`},
+		{"escaped bracket", `{"payload":"{\"id\":1}"}`, `{"payload":{"id":1}}`},
+		{"escaped array and newline", `{"p":"\n[1]\t"}`, `{"p":[1]}`},
+		{"blank string kept", `{"p":"  "}`, `{"p":"  "}`},
+		{"escaped plain kept", `{"p":"A"}`, `{"p":"A"}`},
+		{"bad escape kept", `{"p":"\q{"}`, `{"p":"\q{"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -540,6 +547,50 @@ func TestExpandNestedJSON(t *testing.T) {
 				t.Errorf("expandNestedJSON(%s) = %s, want %s", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIndentJSONText(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{`{"payload":"{\"id\":1}"}`, "{\n  \"payload\": {\n    \"id\": 1\n  }\n}"},
+		{"plain text", "plain text"},
+		{"   ", "   "},
+		{"{broken", "{broken"},
+	} {
+		if got := indentJSONText(tt.in); got != tt.want {
+			t.Errorf("indentJSONText(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestLoadKeyValue_CompressedJSONExpands(t *testing.T) {
+	m, mock, _ := newTestModel(t)
+	if err := mock.Connect(types.Connection{}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write([]byte(`{"payload":"{\"id\":1}"}`)); err != nil {
+		t.Fatalf("gzip write failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("gzip close failed: %v", err)
+	}
+	res, ok := decode.TryBinaryFull(buf.Bytes())
+	if !ok || res.Format != "gzip+text" {
+		t.Fatalf("decode = %+v, %v", res, ok)
+	}
+	v := types.RedisValue{Type: types.KeyTypeProtobuf, DecodedValue: res.Text, DecodedFormat: res.Format, RawSize: res.RawSize, DecodedSize: res.DecodedSize}
+	mock.SetKey("z", v, types.KeyTypeProtobuf, 0)
+	msg, ok := m.loadKeyValue("z")().(types.KeyValueLoadedMsg)
+	if !ok || msg.Err != nil {
+		t.Fatalf("load = %+v", msg)
+	}
+	if !strings.Contains(msg.Rendered, `"id": 1`) || strings.Contains(msg.Rendered, `\"id\"`) {
+		t.Errorf("compressed JSON not expanded: %q", msg.Rendered)
+	}
+	if got := renderPreview(v, 20); !strings.Contains(got, `"id": 1`) {
+		t.Errorf("compressed JSON preview not expanded: %q", got)
 	}
 }
 
