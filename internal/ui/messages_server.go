@@ -33,6 +33,7 @@ func (m Model) handleDBSwitchedMsg(msg types.DBSwitchedMsg) (tea.Model, tea.Cmd)
 	m.Screen = types.ScreenKeys
 	m.KeyCursor = 0
 	m.Keys = []types.RedisKey{}
+	m.colorSep = ""
 	m.keysGen++
 	return m, m.Cmds.LoadKeys(m.KeyPattern, 0, m.ScanSize)
 }
