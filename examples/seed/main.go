@@ -432,7 +432,7 @@ func kryoStr(s string) []byte {
 	if v >>= 6; v > 0 {
 		b[0] |= 0x40
 		for v >= 0x80 {
-			b = append(b, byte(v)|0x80)
+			b = append(b, byte(v&0x7f)|0x80)
 			v >>= 7
 		}
 		b = append(b, byte(v))
