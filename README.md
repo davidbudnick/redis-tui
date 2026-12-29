@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/davidbudnick/redis-tui/main/install
 brew tap davidbudnick/homebrew-tap
 brew install --cask redis-tui
 
-# Go (requires Go 1.26+)
+# Go (requires Go 1.27+)
 go install github.com/davidbudnick/redis-tui@latest
 ```
 
@@ -162,7 +162,7 @@ Download the latest release from the [Releases](https://github.com/davidbudnick/
 
 ### Using Go Install
 
-> **Note:** Requires Go 1.26 or later.
+> **Note:** Requires Go 1.27 or later.
 
 ```bash
 go install github.com/davidbudnick/redis-tui@latest
@@ -490,7 +490,7 @@ Use the full logical API path without the `/v1/` prefix. For KV v2 this includes
 
 ## Requirements
 
-- Go 1.26 or later (for building from source or `go install`)
+- Go 1.27 or later (for building from source or `go install`)
 - A terminal that supports 256 colors
 - Redis server 4.0 or later
 
